@@ -24,6 +24,7 @@ $order->save();
 try {
 	$container = WooCommerce\PayPalCommerce\PPCP::container();
 	$result = wc_create_refund( array( 'order_id' => $order->get_id(), 'amount' => 25000, 'refund_payment' => true ) );
+	do_action( 'shutdown' );
 	if ( ! $container->has( 'api.helper.paypal-order-lock' ) ) {
 		vst_assert_true( is_wp_error( $result ), 'Legacy converted refund fails closed without the verified shared lock' );
 		vst_assert_same( array(), get_option( 'vst104_http' ), 'Unsupported legacy converted refund makes no PayPal request' );

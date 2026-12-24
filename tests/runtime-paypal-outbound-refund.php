@@ -135,12 +135,14 @@ foreach ( array( 'lost-response', 'pending' ) as $scenario ) {
 
 	$refund = static function ( int $vnd ) use ( $wc_id ) {
 		WC_Cache_Helper::invalidate_cache_group( 'orders' );
-		return wc_create_refund( array(
+		$result = wc_create_refund( array(
 			'order_id'       => $wc_id,
 			'amount'         => $vnd,
 			'reason'         => 'Outbound refund fixture',
 			'refund_payment' => true,
 		) );
+		do_action( 'shutdown' );
+		return $result;
 	};
 
 	$reload = static function () use ( $wc_id ): WC_Order {
@@ -231,8 +233,10 @@ foreach ( array( 'lost-response', 'pending' ) as $scenario ) {
 		vst_assert_same( 1, count( $reload()->get_refunds() ), $scenario . ' decline leaves only the confirmed WooCommerce refund' );
 
 		if ( 'lost-response' === $scenario ) {
-			$interrupt = static function ( int $order_id ) use ( $wc_id ): void {
+			$interrupt = static function ( int $order_id ) use ( $wc_id, $pp_id ): void {
 				if ( $wc_id === $order_id ) {
+					$lock = PPCP::container()->get( 'api.helper.paypal-order-lock' );
+					vst_assert_same( false, $lock->acquire( $pp_id ), 'PayPal order remains locked during late WooCommerce callbacks' );
 					throw new RuntimeException( 'Simulated WooCommerce finalization failure.' );
 				}
 			};

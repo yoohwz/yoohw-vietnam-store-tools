@@ -152,12 +152,11 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 			if ( $finished_id && $woo_refund_id !== $finished_id ) {
 				return;
 			}
-			remove_action( 'woocommerce_refund_created', $release, PHP_INT_MAX );
 			remove_action( 'woocommerce_delete_order_refund', $release, PHP_INT_MAX );
 			remove_action( 'shutdown', $release, PHP_INT_MAX );
 			$this->order_lock->release( $paypal_id );
 		};
-		add_action( 'woocommerce_refund_created', $release, PHP_INT_MAX );
+		// WooCommerce may still roll back the refund after its success callbacks.
 		add_action( 'woocommerce_delete_order_refund', $release, PHP_INT_MAX );
 		add_action( 'shutdown', $release, PHP_INT_MAX, 0 );
 		try {

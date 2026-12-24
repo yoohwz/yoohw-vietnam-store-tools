@@ -44,7 +44,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 	 * The current wc_create_refund call has already saved its provisional refund.
 	 */
 	public function prepare_woo_refund( WC_Order $order, WC_Order_Refund $woo_refund, string $vnd_amount, string $reason ): string {
-		$operation = $this->operation( $order );
+		$operation = $this->operation( $order, false );
 		$history   = $this->history( $order );
 		$balance   = $this->woo_balance( $order, $woo_refund );
 		$recorded  = (int) array_sum( array_column( $history, 'vnd_amount' ) );
@@ -59,6 +59,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 			if ( $balance === $recorded ) {
 				$this->clear( $order );
 			} elseif ( $balance === $recorded - (int) $operation['vnd_amount']
+				&& $this->connection === $operation['connection']
 				&& $intent === ( $operation['intent'] ?? '' ) && ! wc_get_order( $operation['woo_refund_id'] ?? 0 ) ) {
 				// PayPal and the ledger completed. Only replace the deleted Woo row.
 				$operation['woo_refund_id'] = $woo_refund->get_id();
@@ -181,8 +182,13 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 	 * Return false for a refund unrelated to the current operation.
 	 */
 	public function recover_completed( WC_Order $order, string $capture_id, Refund $refund, array $provider_refunds ): bool {
-		$operation = $this->operation( $order );
+		$operation = $this->operation( $order, false );
 		if ( ! $operation || empty( $operation['woo_refund_id'] ) || empty( $operation['intent'] ) ) {
+			return false;
+		}
+		$history  = $this->history( $order );
+		$recorded = in_array( $operation['refund_id'], array_column( $history, 'refund_id' ), true );
+		if ( $recorded && $operation['refund_id'] !== $refund->id() ) {
 			return false;
 		}
 		$candidate = $this->find_provider_refund( $operation, $provider_refunds );
@@ -192,14 +198,18 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 		if ( $capture_id !== $operation['capture_id'] || ! $candidate->status()->is( 'COMPLETED' ) ) {
 			throw new RuntimeException( 'The provider refund does not match the original WooCommerce operation.' );
 		}
-		$history = $this->history( $order );
 		$row     = wc_get_order( $operation['woo_refund_id'] );
 		if ( ! $row instanceof WC_Order_Refund || ! $this->matches_woo_refund( $order, $row, $operation['vnd_amount'] )
 			|| $operation['intent'] !== $this->intent( $operation['vnd_amount'], $row->get_reason() ) ) {
 			throw new RuntimeException( 'Retry the original WooCommerce refund to restore its local record.' );
 		}
+		if ( $this->connection !== $operation['connection'] ) {
+			if ( $recorded && $row->get_refunded_payment() ) {
+				return false;
+			}
+			throw new RuntimeException( 'The original PayPal connection is required to recover this refund.' );
+		}
 		$balance  = $this->woo_balance( $order, $row );
-		$recorded = in_array( $candidate->id(), array_column( $history, 'refund_id' ), true );
 		$expected = (int) array_sum( array_column( $history, 'vnd_amount' ) );
 		if ( $recorded && ! $row->get_refunded_payment() ) {
 			$expected -= (int) $operation['vnd_amount'];
@@ -309,14 +319,15 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 		}
 	}
 
-	private function operation( WC_Order $order ): array {
+	private function operation( WC_Order $order, bool $require_connection = true ): array {
 		$operation = $order->get_meta( self::META );
 		if ( '' === $operation ) {
 			return array();
 		}
 		if ( ! is_array( $operation ) || ! wp_is_uuid( $operation['request_id'] ?? '', 4 )
 			|| ! is_int( $operation['started_at'] ?? null ) || ! is_string( $operation['refund_id'] ?? null )
-			|| ! is_string( $operation['vnd_amount'] ?? null ) || $this->connection !== ( $operation['connection'] ?? '' ) ) {
+			|| ! is_string( $operation['vnd_amount'] ?? null ) || ! is_string( $operation['connection'] ?? null )
+			|| ( $require_connection && $this->connection !== $operation['connection'] ) ) {
 			throw new RuntimeException( 'The stored PayPal refund operation cannot be resumed safely.' );
 		}
 		return $operation;
