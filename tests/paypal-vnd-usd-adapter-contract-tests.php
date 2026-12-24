@@ -120,7 +120,11 @@ namespace WooCommerce\PayPalCommerce\ApiClient\Helper {
 }
 
 namespace WooCommerce\PayPalCommerce\Webhooks\Handler {
-	interface RequestHandler {}
+	interface RequestHandler {
+		public function event_types(): array;
+		public function responsible_for_request( \WP_REST_Request $request ): bool;
+		public function handle_request( \WP_REST_Request $request ): \WP_REST_Response;
+	}
 }
 
 namespace WooCommerce\PayPalCommerce\WcGateway\Processor {
@@ -134,6 +138,10 @@ namespace WooCommerce\PayPalCommerce\WcGateway\Processor {
 	trait FakeRefundProcessorMethods {
 		public function __construct( OrderEndpoint $orders, PaymentsEndpoint $payments, RefundFeesUpdater $fees, string $prefix, LoggerInterface $logger, $future_optional_dependency = null ) {
 			unset( $orders, $payments, $fees, $prefix, $logger, $future_optional_dependency );
+		}
+		public function process( \WC_Order $wc_order, ?float $amount = null, string $reason = '' ): bool {
+			unset( $wc_order, $amount, $reason );
+			return true;
 		}
 		public function refund( Order $order, \WC_Order $wc_order, float $amount, string $reason = '' ): string {
 			unset( $order, $wc_order, $amount, $reason );
@@ -166,6 +174,12 @@ namespace WooCommerce\PayPalCommerce\WcGateway\Processor {
 			protected function get_payments( Order $order ): Payments {
 				return $order->test_payments();
 			}
+		}
+	} elseif ( 'final-process' === getenv( 'VST_PPCP_TEST_SCENARIO' ) ) {
+		class RefundProcessor {
+			use FakeRefundProcessorMethods;
+			final public function process( \WC_Order $wc_order, ?float $amount = null, string $reason = '' ): bool { return true; }
+			protected function get_payments( Order $order ): Payments { return $order->test_payments(); }
 		}
 	} else {
 		class RefundProcessor {
@@ -316,7 +330,7 @@ namespace {
 		vst_finish_contract_suite( 'PayPal PPCP mismatched prefix' );
 		exit;
 	}
-	if ( in_array( $probe_scenario, array( 'missing-refund-class', 'incompatible-refund-helper', 'incompatible-refund-signature' ), true ) ) {
+	if ( in_array( $probe_scenario, array( 'missing-refund-class', 'incompatible-refund-helper', 'incompatible-refund-signature', 'final-process' ), true ) ) {
 		$runtime = new Yoohw_Vietnam_Store_Tools_PayPal_Conversion();
 		$runtime->select_legacy_checkout_stack( true );
 		$core_modules = array( new Fake_PPCP_Service_Module( $service_definitions ) );
@@ -325,7 +339,7 @@ namespace {
 		vst_assert_same( false, $runtime->guard_automatic_refunds( true, 'refunds', $gateway ), 'Incompatible refund contract blocks automatic refunds' );
 		$missing_class = 'missing-refund-class' === $probe_scenario;
 		vst_assert_same( $missing_class ? 'INCOMPATIBLE_MISSING_CLASS' : 'INCOMPATIBLE_SIGNATURE', $runtime->get_adapter_status()['reason'], 'Refund preflight records its diagnostic reason' );
-		vst_assert_same( 'WooCommerce\\PayPalCommerce\\WcGateway\\Processor\\RefundProcessor' . ( $missing_class ? '' : '::get_payments' ), $runtime->get_adapter_status()['probe'], 'Refund preflight names the exact failed dependency' );
+		vst_assert_same( 'WooCommerce\\PayPalCommerce\\WcGateway\\Processor\\RefundProcessor' . ( $missing_class ? '' : ( 'final-process' === $probe_scenario ? '::process' : '::get_payments' ) ), $runtime->get_adapter_status()['probe'], 'Refund preflight names the exact failed dependency' );
 		vst_assert_same( false, class_exists( 'Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module', false ), 'Failed preflight does not load the dependent adapter classes' );
 		vst_finish_contract_suite( 'PayPal PPCP ' . $probe_scenario . ' probe' );
 		exit;
@@ -526,7 +540,7 @@ namespace {
 	vst_assert_same( 0, $normal_order->saves, 'Normal PayPal refunds do not gain conversion metadata' );
 
 	if ( 'modern-prefix' !== $probe_scenario ) {
-		foreach ( array( 'missing-refund-class', 'incompatible-refund-helper', 'incompatible-refund-signature', 'modern-prefix', 'mismatched-prefix' ) as $scenario ) {
+		foreach ( array( 'missing-refund-class', 'incompatible-refund-helper', 'incompatible-refund-signature', 'final-process', 'modern-prefix', 'mismatched-prefix' ) as $scenario ) {
 			$probe_command = 'VST_PPCP_TEST_SCENARIO=' . escapeshellarg( $scenario ) . ' ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __FILE__ ) . ' 2>&1';
 			$probe_output = array();
 			$probe_status = 0;

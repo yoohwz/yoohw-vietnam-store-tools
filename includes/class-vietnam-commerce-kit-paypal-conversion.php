@@ -736,10 +736,23 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 			if ( ! $matches ) {
 				return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
 			}
+			$process = $this->get_signature_method( $refund_class, 'process' );
+			if ( $process->getNumberOfRequiredParameters() > 1
+				|| ! $this->method_matches( $process, array( 'WC_Order', '?float', 'string' ), 'bool' ) ) {
+				return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+			}
 			if ( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type ) {
 				$handler = 'WooCommerce\\PayPalCommerce\\Webhooks\\Handler\\RequestHandler';
 				if ( ! interface_exists( $handler ) ) {
 					return $this->fail_adapter_probe( 'INCOMPATIBLE_MISSING_CLASS', $handler );
+				}
+				$handler_class       = new ReflectionClass( $handler );
+				$this->adapter_probe = $handler;
+				if ( 3 !== count( $handler_class->getMethods() )
+					|| ! $this->method_matches( $this->get_signature_method( $handler_class, 'event_types' ), array(), 'array' )
+					|| ! $this->method_matches( $this->get_signature_method( $handler_class, 'responsible_for_request' ), array( 'WP_REST_Request' ), 'bool' )
+					|| ! $this->method_matches( $this->get_signature_method( $handler_class, 'handle_request' ), array( 'WP_REST_Request' ), 'WP_REST_Response' ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
 				}
 				$lock = 'WooCommerce\\PayPalCommerce\\ApiClient\\Helper\\PayPalOrderLock';
 				if ( ! class_exists( $lock ) ) {
@@ -820,8 +833,8 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 			}
 			$type = $parameters[ $index ]->getType();
 			if ( ! $type instanceof ReflectionNamedType
-				|| $type->allowsNull()
-				|| ltrim( $type->getName(), '\\' ) !== ltrim( $expected_type, '\\' ) ) {
+				|| $type->allowsNull() !== ( '?' === $expected_type[0] )
+				|| ltrim( $type->getName(), '\\' ) !== ltrim( $expected_type, '?\\' ) ) {
 				return false;
 			}
 		}

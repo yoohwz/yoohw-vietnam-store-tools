@@ -138,6 +138,10 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		$resource = $request['resource'];
 		if ( 'PAYMENT.CAPTURE.REFUNDED' === $request['event_type'] ) {
 			$this->reconcile_refund( $order, $snapshot, $resource, $capture, $payment->refunds() );
+			if ( ! $order->get_date_paid() && ! $order->is_paid() && $capture->status()->is( 'PARTIALLY_REFUNDED' )
+				&& $this->all_refunds_reconciled( $order, $payment->refunds() ) ) {
+				$this->complete_payment( $order, $capture->id() );
+			}
 			return;
 		}
 		if ( 'CHECKOUT.ORDER.COMPLETED' === $request['event_type'] ) {
@@ -154,11 +158,22 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		if ( $order->get_date_paid() || $order->is_paid() ) {
 			return;
 		}
-		if ( ! $capture->status()->is( 'COMPLETED' ) || ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
+		if ( $order->has_status( 'refunded' ) && $capture->status()->is( 'REFUNDED' )
+			&& $this->all_refunds_reconciled( $order, $payment->refunds() ) ) {
+			return;
+		}
+		if ( ! $capture->status()->is( 'COMPLETED' ) ) {
 			throw new UnexpectedValueException( 'Converted payment cannot be completed.' );
 		}
+		$this->complete_payment( $order, $capture->id() );
+	}
+
+	private function complete_payment( WC_Order $order, string $capture_id ): void {
+		if ( ! $order->has_status( array( 'pending', 'on-hold' ) ) ) {
+			throw new UnexpectedValueException( 'WooCommerce order cannot be marked paid.' );
+		}
 		$order->update_meta_data( AuthorizedPaymentsProcessor::CAPTURED_META_KEY, 'true' );
-		if ( ! $order->payment_complete( $capture->id() ) ) {
+		if ( ! $order->payment_complete( $capture_id ) ) {
 			throw new RuntimeException( 'Could not complete the converted payment.' );
 		}
 	}
@@ -169,7 +184,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		$capture_id = $this->refund_capture_id( $resource );
 		if ( ! is_string( $refund_id ) || '' === $refund_id || ! is_string( $usd ) || 'USD' !== ( $resource['amount']['currency_code'] ?? '' )
 			|| ( '' !== $capture_id && $capture_id !== $capture->id() )
-			|| ! ( $order->get_date_paid() || $order->is_paid() )
+			|| ! ( $order->get_date_paid() || $order->is_paid() || $order->has_status( array( 'pending', 'on-hold', 'refunded' ) ) )
 			|| ! ( $capture->status()->is( 'PARTIALLY_REFUNDED' ) || $capture->status()->is( 'REFUNDED' ) ) ) {
 			throw new UnexpectedValueException( 'Invalid converted PayPal refund event.' );
 		}
@@ -220,11 +235,33 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		$this->verify_local_total( $order, $expected_vnd + ( $record ? (int) $vnd : 0 ) );
 		if ( ! $record ) {
 			$this->create_wc_refund( $order, $entry );
+		} elseif ( wc_format_decimal( $expected_vnd + (int) $vnd, 2 ) === wc_format_decimal( $snapshot['vnd_total'], 2 )
+			&& ! $order->has_status( 'refunded' ) ) {
+			// The refund row may have survived before WooCommerce set the parent status.
+			$status = apply_filters( 'woocommerce_order_fully_refunded_status', 'refunded', $order->get_id(), $record->get_id() );
+			if ( $status && ! $order->has_status( $status ) && ! $order->update_status( $status ) ) {
+				throw new RuntimeException( 'Could not restore the fully refunded order status.' );
+			}
 		}
 		$entry['created_at'] = gmdate( 'c' );
 		$history[]          = $entry;
 		$order->update_meta_data( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META, $history );
 		$order->save_meta_data();
+	}
+
+	private function all_refunds_reconciled( WC_Order $order, array $provider_refunds ): bool {
+		$history = $order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
+		if ( ! is_array( $history ) || empty( $provider_refunds ) ) {
+			return false;
+		}
+		$recorded = array_column( $history, 'usd_cents', 'refund_id' );
+		foreach ( $provider_refunds as $refund ) {
+			if ( ! $refund->status()->is( 'COMPLETED' ) || 'USD' !== $refund->amount()->currency_code()
+				|| ( $recorded[ $refund->id() ] ?? null ) !== (int) str_replace( '.', '', $refund->amount()->value_str() ) ) {
+				return false;
+			}
+		}
+		return count( $provider_refunds ) === count( $recorded );
 	}
 
 	private function verify_local_total( WC_Order $order, int $expected_vnd ): void {
@@ -247,7 +284,8 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 			}
 			if ( $matching || $saved !== $entry || ! $refund->get_refunded_payment()
 				|| 'VND' !== $refund->get_currency()
-				|| wc_format_decimal( $refund->get_amount(), 2 ) !== wc_format_decimal( $entry['vnd_amount'], 2 ) ) {
+				|| wc_format_decimal( $refund->get_amount(), 2 ) !== wc_format_decimal( $entry['vnd_amount'], 2 )
+				|| wc_format_decimal( $refund->get_total(), 2 ) !== wc_format_decimal( '-' . $entry['vnd_amount'], 2 ) ) {
 				throw new UnexpectedValueException( 'Existing WooCommerce refund does not match PayPal.' );
 			}
 			$matching = $refund;
@@ -261,6 +299,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 			if ( ! $refund->get_id() && $refund->get_parent_id() === $order->get_id() && $refund->get_reason() === $reason
 				&& wc_format_decimal( $refund->get_amount(), 2 ) === wc_format_decimal( $entry['vnd_amount'], 2 ) ) {
 				$refund->update_meta_data( self::REFUND_RECORD, $entry );
+				$refund->set_total( '-' . $entry['vnd_amount'] );
 				$refund->set_refunded_payment( true );
 			}
 		};

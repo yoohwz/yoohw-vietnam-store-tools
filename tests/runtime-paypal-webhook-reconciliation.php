@@ -110,6 +110,44 @@ try {
 		$lock->release( $pp_id );
 	}
 
+	$early_refund = $args[0] ?? '';
+	if ( in_array( $early_refund, array( 'full-first', 'partial-first' ), true ) ) {
+		$full       = 'full-first' === $early_refund;
+		$refund     = array(
+			'id'        => 'VST-REFUND-BEFORE-CAPTURE-WEBHOOK',
+			'status'    => 'COMPLETED',
+			'custom_id' => (string) $wc_id,
+			'amount'    => array( 'currency_code' => 'USD', 'value' => $full ? '5.40' : '1.00' ),
+		);
+		$remote['purchase_units'][0]['payments']['captures'][0]['status'] = $full ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
+		$remote['purchase_units'][0]['payments']['refunds'] = array( $refund );
+		update_option( $option, $remote, false );
+		if ( $full ) {
+			$interrupt = static function ( WC_Order_Refund $record ) use ( $wc_id ) {
+				if ( $wc_id === $record->get_parent_id() ) {
+					throw new Error( 'Simulated interruption immediately after first Woo refund write.' );
+				}
+			};
+			add_action( 'woocommerce_after_order_refund_object_save', $interrupt );
+			try {
+				vst_assert_same( 503, $deliver( 'PAYMENT.CAPTURE.REFUNDED', $refund )->get_status(), 'Interrupted refund asks PayPal to retry' );
+			} finally {
+				remove_action( 'woocommerce_after_order_refund_object_save', $interrupt );
+			}
+			vst_assert_same( 1, count( $reload()->get_refunds() ), 'First Woo write survived the interruption' );
+			vst_assert_same( false, $reload()->has_status( 'refunded' ), 'WooCommerce refund status was interrupted' );
+			WC_Cache_Helper::invalidate_cache_group( 'orders' );
+		}
+		vst_assert_same( 200, $deliver( 'PAYMENT.CAPTURE.REFUNDED', $refund )->get_status(), 'Refund completes when its webhook arrives before capture completion' );
+		vst_assert_same( 1, count( $reload()->get_refunds() ), 'Refund-first reconciliation leaves one Woo refund record' );
+		vst_assert_same( $full ? '135005.00' : '25000.00', wc_format_decimal( $reload()->get_total_refunded(), 2 ), 'Earlier refund posts the verified VND amount' );
+		vst_assert_same( ! $full, (bool) $reload()->get_date_paid(), 'Only a partially refunded order completes payment' );
+		vst_assert_same( 200, $deliver( 'PAYMENT.CAPTURE.COMPLETED', $capture )->get_status(), 'Delayed capture event acknowledges the reconciled order' );
+		vst_assert_same( $full, $reload()->has_status( 'refunded' ), 'Delayed capture cannot reactivate a fully refunded WooCommerce order' );
+		vst_finish_contract_suite( 'VST-104 refund event before capture completion' );
+		return;
+	}
+
 	$unrelated              = $capture;
 	$unrelated['custom_id'] = '0';
 	vst_assert_same( false, $handlers[0]->responsible_for_request( $request( 'PAYMENT.CAPTURE.COMPLETED', $unrelated ) ), 'Unrelated event remains in native PPCP routing' );
