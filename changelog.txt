@@ -1,5 +1,12 @@
 === Vietnam Store Toolkit for WooCommerce - Changelog ===
 
+= 1.2.3 (In development) =
+
+* Compatibility: Updated the integration contract for WooCommerce PayPal Payments 4.2.3. WooCommerce orders stay in VND and each PayPal payment uses its locked USD rate.
+* Fix: Reconcile completed PayPal captures and refunds initiated in PayPal using signed webhooks and authenticated readback.
+* Fix: Record refunds initiated in WooCommerce only after PayPal confirms completion. Retries reuse the original PayPal request, and signed webhooks can recover an interrupted WooCommerce refund.
+* Safety: Require a compatible PayPal Payments integration with shared locking for automatic refunds on converted orders. Use a distinct reason for a separate refund of the same amount on the same order.
+
 = 1.2.2 (October 31, 2026) =
 
 * Fix: Corrected Vietnam store links to WooCommerce's native bank-transfer settings and return navigation.

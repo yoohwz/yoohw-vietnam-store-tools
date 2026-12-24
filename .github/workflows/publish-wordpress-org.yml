@@ -202,6 +202,11 @@ jobs:
 
           echo "zip_path=$ZIP_PATH" >> "$GITHUB_OUTPUT"
 
+      - name: Configure memory for strict Plugin Check
+        run: |
+          # The action creates .wp-env.json. Apply the same test-only limit as PR CI.
+          printf '%s\n' '{"config":{"WP_MEMORY_LIMIT":"1024M","WP_MAX_MEMORY_LIMIT":"1024M"}}' > .wp-env.override.json
+
       - name: Run WordPress Plugin Check on generated package
         uses: wordpress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
         with:
