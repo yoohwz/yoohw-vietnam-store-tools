@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Fulfillment;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentUtils;
+use Automattic\WooCommerce\Admin\Features\Fulfillments\Providers\AbstractShippingProvider;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Providers\CustomShippingProvider;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
@@ -54,7 +55,7 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Tracking {
 			&& YOOHW_VST_FULFILLMENTS_PILOT_START > 0
 			&& 'staging' === wp_get_environment_type()
 			&& defined( 'WC_VERSION' )
-			&& version_compare( WC_VERSION, '11.4.1', '>=' )
+			&& '11.4.1' === WC_VERSION
 			&& is_callable( [ FeaturesUtil::class, 'feature_is_enabled' ] )
 			&& FeaturesUtil::feature_is_enabled( 'fulfillments' );
 	}
@@ -64,8 +65,15 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Tracking {
 			return $providers;
 		}
 
+		$registered_keys = array_fill_keys( array_keys( $providers ), true );
+		foreach ( $providers as $provider ) {
+			if ( $provider instanceof AbstractShippingProvider ) {
+				$registered_keys[ $provider->get_key() ] = true;
+			}
+		}
+
 		foreach ( Yoohw_Vietnam_Store_Tools_Shipping::get_manual_shipping_providers() as $id => $provider ) {
-			if ( 'other' === $id || isset( $providers[ $id ] ) ) {
+			if ( 'other' === $id || isset( $registered_keys[ $id ] ) ) {
 				continue;
 			}
 
