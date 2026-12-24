@@ -258,15 +258,26 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_invalid_order', __( 'Could not load order.', 'yoohw-vietnam-store-tools' ) );
 		}
 
-		$previous_provider      = sanitize_key( $order->get_meta( self::META_PROVIDER, true ) );
-		$previous_tracking_code = trim( (string) $order->get_meta( self::META_TRACKING_CODE, true ) );
-		$provider               = is_array( $provider ) ? self::normalize_provider( $provider ) : self::get_provider( $provider );
+		$provider = is_array( $provider ) ? self::normalize_provider( $provider ) : self::get_provider( $provider );
 
 		if ( ! $provider ) {
 			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_invalid_provider', __( 'Shipping provider is not available.', 'yoohw-vietnam-store-tools' ) );
 		}
 
-		$data                   = is_array( $data ) ? $data : [];
+		$data           = is_array( $data ) ? $data : [];
+		$closed_ghtk_id = '';
+		if ( 'ghtk' === $provider['id'] ) {
+			$closed_ghtk_id = self::check_ghtk_status_update( $order, $data );
+			if ( is_wp_error( $closed_ghtk_id ) ) {
+				return $closed_ghtk_id;
+			}
+			if ( '' !== $closed_ghtk_id ) {
+				$data['status'] = __( 'Cancelled', 'yoohw-vietnam-store-tools' );
+			}
+		}
+
+		$previous_provider      = sanitize_key( $order->get_meta( self::META_PROVIDER, true ) );
+		$previous_tracking_code = trim( (string) $order->get_meta( self::META_TRACKING_CODE, true ) );
 		$has_tracking_code      = array_key_exists( 'tracking_code', $data ) && null !== $data['tracking_code'];
 
 		if ( $previous_provider !== $provider['id'] && ! $has_tracking_code ) {
@@ -335,9 +346,90 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 			$order->delete_meta_data( self::META_TRACKING_EMAIL_CODE );
 		}
 
+		if ( '' !== $closed_ghtk_id ) {
+			if ( 0 === strpos( $closed_ghtk_id, 'legacy:' ) ) {
+				$closed_ghtk_id = wp_generate_uuid4();
+				$order->update_meta_data( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CURRENT_ID, $closed_ghtk_id );
+				$order->update_meta_data( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_LEGACY_ID, $closed_ghtk_id );
+			}
+			$order->update_meta_data( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CLOSED_ID, $closed_ghtk_id );
+		}
+
 		$order->save();
 
 		return true;
+	}
+
+	/**
+	 * Accept cancellation only from the GHTK status lookup for the current waybill.
+	 *
+	 * @return string|WP_Error Shipment ID to close, an empty string for ordinary updates, or an error.
+	 */
+	private static function check_ghtk_status_update( $order, $data ) {
+		$status_id = sanitize_text_field( (string) ( $data['status_id'] ?? '' ) );
+		$is_sync   = 'sync' === ( $data['raw_response']['action'] ?? '' );
+		if ( ! $is_sync && ! in_array( $status_id, [ '-1', 'cancelled' ], true ) ) {
+			return '';
+		}
+
+		// Legacy scheduler callers pass the order instance from before the carrier GET.
+		$snapshot = [];
+		foreach ( [ Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CURRENT_ID, self::META_PROVIDER, self::META_LABEL_ID, self::META_TRACKING_CODE ] as $key ) {
+			$snapshot[ $key ] = $order->get_meta( $key, true );
+		}
+		Yoohw_Vietnam_Store_Tools_Shipment_Identity::refresh_order( $order );
+		foreach ( $snapshot as $key => $value ) {
+			if ( $value !== $order->get_meta( $key, true ) ) {
+				return new WP_Error( 'yoohw_vietnam_store_tools_shipping_stale_shipment', __( 'Shipment is no longer current.', 'yoohw-vietnam-store-tools' ) );
+			}
+		}
+
+		$current = Yoohw_Vietnam_Store_Tools_Shipment_Identity::get_current_shipment( $order );
+		if ( empty( $current['id'] ) || $current['closed'] || 'ghtk' !== ( $current['data']['provider'] ?? '' ) ) {
+			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_stale_shipment', __( 'Shipment is no longer current.', 'yoohw-vietnam-store-tools' ) );
+		}
+
+		$label = self::get_ghtk_waybill( $current['data'] );
+		if ( in_array( $status_id, [ '-1', 'cancelled' ], true ) ) {
+			if ( ! self::is_confirmed_ghtk_cancellation( $data, $label ) ) {
+				return self::ghtk_cancellation_pending();
+			}
+
+			return $current['id'];
+		}
+
+		// A manual entry may have only a short tracking code. A known full label cannot change on sync.
+		$known_label = trim( (string) ( $current['data']['label_id'] ?? '' ) );
+		if ( '' !== $known_label && $known_label !== ( $data['raw_response']['response']['order']['label_id'] ?? '' ) ) {
+			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_stale_shipment', __( 'Shipment is no longer current.', 'yoohw-vietnam-store-tools' ) );
+		}
+
+		return '';
+	}
+
+	private static function get_ghtk_waybill( $data ) {
+		$label = trim( (string) ( $data['label_id'] ?? '' ) );
+		return '' !== $label ? $label : trim( (string) ( $data['tracking_code'] ?? '' ) );
+	}
+
+	private static function is_confirmed_ghtk_cancellation( $data, $label ) {
+		$raw      = $data['raw_response'] ?? [];
+		$response = $raw['response'] ?? [];
+		return '' !== $label
+			&& 'sync' === ( $raw['action'] ?? '' )
+			&& true === ( $response['success'] ?? false )
+			&& in_array( $data['status_id'] ?? null, [ '-1', -1 ], true )
+			&& in_array( $response['order']['status'] ?? null, [ '-1', -1 ], true )
+			&& $label === ( $response['order']['label_id'] ?? '' )
+			&& $label === self::get_ghtk_waybill( $data )
+			&& $label === ( $data['tracking_code'] ?? '' );
+	}
+
+	private static function ghtk_cancellation_pending() {
+		return new WP_Error(
+			'yoohw_vietnam_store_tools_ghtk_cancellation_pending',
+			__( 'GHTK has not confirmed cancellation. Sync the shipment to check again.', 'yoohw-vietnam-store-tools' )
+		);
 	}
 
 	/** Update the legacy projection only when its expected shipment is still current. */
@@ -346,13 +438,25 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 		if ( ! $order ) {
 			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_invalid_order', __( 'Could not load order.', 'yoohw-vietnam-store-tools' ) );
 		}
+		$provider_id = is_array( $provider ) ? ( $provider['id'] ?? '' ) : $provider;
+		if ( 'ghtk' === $provider_id ) {
+			Yoohw_Vietnam_Store_Tools_Shipment_Identity::refresh_order( $order );
+		}
 		$check = Yoohw_Vietnam_Store_Tools_Shipment_Identity::assert_current( $order, $expected_shipment_id );
 		if ( is_wp_error( $check ) ) {
 			return $check;
 		}
+		if ( 'ghtk' === $provider_id && in_array( $data['status_id'] ?? null, [ '-1', -1, 'cancelled' ], true ) ) {
+			// Confirmation and identity materialization belong to the same cancellation save.
+			return self::update_order_shipping_data( $order, $provider, $data );
+		}
+
 		$id = Yoohw_Vietnam_Store_Tools_Shipment_Identity::ensure_current_id( $order );
 		if ( is_wp_error( $id ) ) {
 			return $id;
+		}
+		if ( 'ghtk' === $provider_id && $id !== $expected_shipment_id ) {
+			Yoohw_Vietnam_Store_Tools_Shipment_Identity::refresh_order( $order );
 		}
 		$result = self::update_order_shipping_data( $order, $provider, $data );
 		if ( is_wp_error( $result ) ) {
@@ -543,6 +647,10 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 				'cancelled'                 => [
 					'type'    => 'success',
 					'message' => __( 'Shipment cancelled.', 'yoohw-vietnam-store-tools' ),
+				],
+				'ghtk_cancel_pending'       => [
+					'type'    => 'warning',
+					'message' => self::ghtk_cancellation_pending()->get_error_message(),
 				],
 				'manual_saved'              => [
 					'type'    => 'success',
@@ -763,9 +871,16 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 		if ( ! empty( $before['closed'] ) && ! current_user_can( 'edit_shop_order', $order->get_id() ) ) {
 			wp_die( esc_html__( 'You do not have permission to manage shipments.', 'yoohw-vietnam-store-tools' ) );
 		}
-		$result = $this->call_provider( $provider, $action, $order );
+		$ghtk_cancel = 'cancel' === $action && ( 'ghtk' === $provider['id'] || 'ghtk' === ( $before['data']['provider'] ?? '' ) );
+		$result      = $ghtk_cancel
+			? $this->request_ghtk_cancellation( $order, $provider, $before )
+			: $this->call_provider( $provider, $action, $order );
 
 		if ( is_wp_error( $result ) ) {
+			if ( 'yoohw_vietnam_store_tools_ghtk_cancellation_pending' === $result->get_error_code() ) {
+				$this->redirect_to_order( $order, [ 'yoohw_vietnam_store_tools_shipping_notice' => 'ghtk_cancel_pending' ] );
+			}
+
 			$this->redirect_to_order(
 				$order,
 				[
@@ -783,16 +898,65 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 		if ( is_wp_error( $saved ) ) {
 			$this->redirect_to_order( $order, [ 'yoohw_vietnam_store_tools_shipping_error' => $saved->get_error_message() ] );
 		}
-		if ( 'cancel' === $action && ! empty( $before['id'] ) ) {
+		if ( 'cancel' === $action && ! $ghtk_cancel && ! empty( $before['id'] ) ) {
 			$closed = Yoohw_Vietnam_Store_Tools_Shipment_Identity::close_current( $order, $before['id'] );
 			if ( is_wp_error( $closed ) ) {
 				$this->redirect_to_order( $order, [ 'yoohw_vietnam_store_tools_shipping_error' => $closed->get_error_message() ] );
 			}
 		}
 
+		if ( $ghtk_cancel ) {
+			$order->add_order_note( __( 'Shipment cancelled.', 'yoohw-vietnam-store-tools' ) );
+			// Internal connectors can configure explicit cancellation separately from automatic status sync.
+			$result['status_id'] = 'cancelled';
+		}
 		do_action( 'yoohw_vietnam_store_tools_shipping_shipment_' . $this->get_action_past_tense( $action ), $order, $provider, $result );
 
 		$this->redirect_to_order( $order, [ 'yoohw_vietnam_store_tools_shipping_notice' => $this->get_action_notice_key( $action ) ] );
+	}
+
+	private function request_ghtk_cancellation( $order, $provider, $before ) {
+		$label = self::get_ghtk_waybill( $before['data'] ?? [] );
+		if ( 'ghtk' !== $provider['id'] || 'ghtk' !== ( $before['data']['provider'] ?? '' ) || empty( $before['id'] )
+			|| '' === $label || ! $this->provider_supports( $provider, 'sync' ) ) {
+			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_stale_shipment', __( 'Shipment is no longer current.', 'yoohw-vietnam-store-tools' ) );
+		}
+
+		// Internal connector versions may write a cancellation note as soon as the POST is accepted.
+		$lookup_code    = trim( (string) ( $before['data']['tracking_code'] ?? '' ) );
+		$optimistic_msg = sprintf( __( 'GHTK shipment cancelled: %s', 'yoohw-vietnam-store-tools-internal' ), '' !== $lookup_code ? $lookup_code : $label );
+		$note_filter    = static function ( $note, $args ) use ( $order, $optimistic_msg ) {
+			if ( $order->get_id() === ( $args['order_id'] ?? 0 ) && empty( $args['is_customer_note'] )
+				&& $optimistic_msg === ( $note['comment_content'] ?? '' ) ) {
+				$note['comment_content'] = __( 'GHTK accepted the cancellation request. Confirmation is pending.', 'yoohw-vietnam-store-tools' );
+			}
+			return $note;
+		};
+
+		add_filter( 'woocommerce_new_order_note_data', $note_filter, 10, 2 );
+		try {
+			$result = $this->call_provider( $provider, 'cancel', $order );
+		} finally {
+			remove_filter( 'woocommerce_new_order_note_data', $note_filter, 10 );
+		}
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		Yoohw_Vietnam_Store_Tools_Shipment_Identity::refresh_order( $order );
+		$current = Yoohw_Vietnam_Store_Tools_Shipment_Identity::assert_current( $order, $before['id'] );
+		if ( is_wp_error( $current ) ) {
+			return $current;
+		}
+		$data = self::get_order_shipping_data( $order );
+		if ( 'ghtk' !== $data['provider'] || $label !== self::get_ghtk_waybill( $data )
+			|| $lookup_code !== trim( (string) $data['tracking_code'] ) ) {
+			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_stale_shipment', __( 'Shipment is no longer current.', 'yoohw-vietnam-store-tools' ) );
+		}
+
+		$status = $this->call_provider( $provider, 'sync', $order );
+		return ! is_wp_error( $status ) && self::is_confirmed_ghtk_cancellation( $status, $label )
+			? $status : self::ghtk_cancellation_pending();
 	}
 
 	private function persist_shipment_action_result( $order, $provider, $result, $action, $before ) {
@@ -1414,7 +1578,12 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 		$status_id = isset( $data['status_id'] ) ? strtolower( trim( (string) $data['status_id'] ) ) : '';
 		$status    = isset( $data['status'] ) ? strtolower( trim( (string) $data['status'] ) ) : '';
 
-		return in_array( $status_id, [ 'cancelled', '-1' ], true )
+		$is_cancelled = in_array( $status_id, [ 'cancelled', '-1' ], true );
+		if ( 'ghtk' === ( $data['provider'] ?? '' ) ) {
+			return $is_cancelled;
+		}
+
+		return $is_cancelled
 			|| false !== strpos( $status, 'cancel' )
 			|| false !== strpos( $status, 'hủy' )
 			|| false !== strpos( $status, 'huỷ' );
