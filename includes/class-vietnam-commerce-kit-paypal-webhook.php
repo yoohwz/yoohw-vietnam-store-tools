@@ -319,7 +319,11 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 				return false;
 			}
 		}
-		return $completed > 0 && $completed === count( $recorded );
+		if ( 0 === $completed || $completed !== count( $recorded ) ) {
+			return false;
+		}
+		$this->verify_local_total( $order, (int) array_sum( array_column( $history, 'vnd_amount' ) ) );
+		return true;
 	}
 
 	private function verify_local_total( WC_Order $order, int $expected_vnd ): void {

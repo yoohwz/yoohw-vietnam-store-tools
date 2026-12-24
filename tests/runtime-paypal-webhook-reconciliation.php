@@ -161,6 +161,17 @@ try {
 			unset( $refund['custom_id'] );
 			$refund['links'] = array( array( 'rel' => 'up', 'href' => 'https://api-m.sandbox.paypal.com/v2/payments/captures/' . $capture_id ) );
 			vst_assert_same( false, $handlers[0]->responsible_for_request( $request( 'PAYMENT.CAPTURE.REFUNDED', $refund ) ), 'Refund cannot resolve its order before the local capture ID exists' );
+			$stale = $reload();
+			$stale->update_meta_data(
+				$history_key,
+				array( array( 'refund_id' => $refund['id'], 'capture_id' => $capture_id, 'vnd_amount' => '25000', 'usd_cents' => 100 ) )
+			);
+			$stale->save_meta_data();
+			vst_assert_same( 409, $deliver( 'PAYMENT.CAPTURE.COMPLETED', $capture )->get_status(), 'Capture cannot complete while the ledger disagrees with WooCommerce refunds' );
+			vst_assert_same( false, $reload()->is_paid(), 'A ledger-only refund leaves the order unpaid' );
+			$stale = $reload();
+			$stale->delete_meta_data( $history_key );
+			$stale->save_meta_data();
 			vst_assert_same( 200, $deliver( 'PAYMENT.CAPTURE.COMPLETED', $capture )->get_status(), 'Delayed capture reconciles an already refunded PayPal order' );
 			vst_assert_true( $reload()->is_paid(), 'Remaining paid amount is recognized despite a previous failed refund' );
 			vst_assert_same( '25000.00', wc_format_decimal( $reload()->get_total_refunded(), 2 ), 'Authenticated readback recovers the unbound completed Dashboard refund' );
