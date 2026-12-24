@@ -981,6 +981,7 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 	}
 
 	private function render_admin_shipping_data( $order, $data, $provider = null ) {
+		$shipment_id = (string) $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CURRENT_ID, true );
 		$this->render_admin_shipping_styles();
 
 		$provider_name = $data['provider_name'] ? $data['provider_name'] : $data['provider'];
@@ -1073,7 +1074,7 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 		}
 
 		if ( $order instanceof WC_Order && $provider && $is_active ) {
-			$this->render_admin_shipping_card_actions( $order, $provider, $data );
+			$this->render_admin_shipping_card_actions( $order, $provider, $data, $shipment_id );
 		}
 
 		echo '</div>';
@@ -1093,7 +1094,7 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 		echo '</div>';
 	}
 
-	private function render_admin_shipping_card_actions( $order, $provider, $data ) {
+	private function render_admin_shipping_card_actions( $order, $provider, $data, $shipment_id ) {
 		$has_actions = $this->provider_supports( $provider, 'sync' ) || $this->provider_supports( $provider, 'cancel' );
 
 		if ( ! $has_actions ) {
@@ -1135,17 +1136,17 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 				'cancel',
 				'dashicons-trash',
 				true,
-				$data
+				$data,
+				$shipment_id
 			);
 		}
 
 		echo '</div>';
 	}
 
-	private function render_admin_shipping_card_action_button( $order, $provider, $action, $label, $type, $icon, $show_text, $shipment_data = [] ) {
+	private function render_admin_shipping_card_action_button( $order, $provider, $action, $label, $type, $icon, $show_text, $shipment_data = [], $shipment_id = '' ) {
 		echo '<button type="button" class="vck-admin-shipping-card__action vck-admin-shipping-card__action--' . esc_attr( $type ) . '" data-vck-shipping-action="' . esc_attr( $action ) . '" data-vck-shipping-order-id="' . esc_attr( $order->get_id() ) . '" data-vck-shipping-provider-id="' . esc_attr( $provider['id'] ) . '" data-vck-shipping-nonce="' . esc_attr( wp_create_nonce( 'yoohw_vietnam_store_tools_shipping_action_' . $order->get_id() ) ) . '" aria-label="' . esc_attr( $label ) . '" title="' . esc_attr( $label ) . '"';
 		if ( 'cancel' === $type && 'ghtk' === $provider['id'] ) {
-			$shipment_id = (string) $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CURRENT_ID, true );
 			echo ' data-vck-shipping-shipment-id="' . esc_attr( '' !== $shipment_id ? $shipment_id : 'legacy:' . $order->get_id() ) . '"';
 			echo ' data-vck-shipping-waybill="' . esc_attr( self::get_ghtk_waybill( $shipment_data ) ) . '"';
 		}
