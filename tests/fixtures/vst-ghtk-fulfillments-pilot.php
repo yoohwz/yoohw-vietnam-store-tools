@@ -102,29 +102,49 @@ final class VST_GHTK_Fulfillments_Pilot {
 
 	public static function queue_saved_order( $order ) {
 		if ( self::is_automatic_order( $order ) && 'staging' === wp_get_environment_type()
+			&& class_exists( 'Yoohw_Vietnam_Store_Tools_Shipment_Identity' ) && class_exists( 'Yoohw_Vietnam_Store_Tools_Shipping' )
 			&& (int) $order->get_id() !== self::$projecting_order
-			&& 'ghtk' === $order->get_meta( '_vck_shipping_provider', true ) ) {
-			self::$pending_orders[ $order->get_id() ] = true;
+			&& 'ghtk' === $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipping::META_PROVIDER, true ) ) {
+			$order_id = $order->get_id();
+			self::$pending_orders[ $order_id ] = self::$pending_orders[ $order_id ] ?? [];
+			if ( '-1' === $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipping::META_STATUS_ID, true ) ) {
+				$current = Yoohw_Vietnam_Store_Tools_Shipment_Identity::get_current_shipment( $order );
+				$proof = self::cancellation_proof( $order, $current );
+				if ( $proof ) {
+					self::$pending_orders[ $order_id ][ $current['id'] ] = $proof;
+				}
+			}
 		}
 	}
 
 	public static function project_saved_orders() {
 		// Replacement saves the carrier snapshot and the new identity separately.
 		// Read the final snapshot at shutdown, with only one projection per order.
-		$ids = array_keys( self::$pending_orders );
+		$pending = self::$pending_orders;
 		self::$pending_orders = [];
-		foreach ( $ids as $order_id ) {
+		foreach ( $pending as $order_id => $cancelled ) {
 			try {
 				self::require_staging();
-				self::with_lock( static function () use ( $order_id ) {
+				self::with_lock( static function () use ( $order_id, $cancelled ) {
 					$order = new WC_Order( $order_id );
 					$order->read_meta_data( true );
-					if ( ! self::is_automatic_order( $order ) || 'ghtk' !== $order->get_meta( '_vck_shipping_provider', true ) ) {
+					if ( ! self::is_automatic_order( $order ) ) {
 						return;
 					}
 					$current = Yoohw_Vietnam_Store_Tools_Shipment_Identity::get_current_shipment( $order );
+					self::$projecting_order = (int) $order_id;
 					try {
-						self::project_current( $order, $current['id'], self::AUTO_SHIPMENT_KEY );
+						// A successor may replace the saved carrier response before shutdown.
+						// Use only the predecessor's already-verified cancellation for its own row.
+						foreach ( $cancelled as $proof ) {
+							$rows = WC_Data_Store::load( 'order-fulfillment' )->read_fulfillments( WC_Order::class, (string) $order_id );
+							self::delete_owned_row( self::matching_rows( $rows, self::AUTO_SHIPMENT_KEY, $proof['ids'], $proof['label'] ) );
+						}
+						$current_cancel = $cancelled[ $current['id'] ] ?? [];
+						if ( 'ghtk' === $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipping::META_PROVIDER, true )
+							&& ( $current_cancel['label'] ?? null ) !== $current['data']['label_id'] ) {
+							self::project_current( $order, $current['id'], self::AUTO_SHIPMENT_KEY );
+						}
 					} finally {
 						self::$projecting_order = 0;
 					}
@@ -154,6 +174,7 @@ final class VST_GHTK_Fulfillments_Pilot {
 		if ( ! defined( 'VST_115_LOCAL_LOCK_FILE' ) || 'staging' !== wp_get_environment_type()
 			|| ! defined( 'WP_HTTP_BLOCK_EXTERNAL' ) || ! WP_HTTP_BLOCK_EXTERNAL
 			|| ! class_exists( 'Yoohw_Vietnam_Store_Tools_Internal' ) || ! class_exists( 'Yoohw_Vietnam_Store_Tools_Shipment_Identity' )
+			|| ! class_exists( 'Yoohw_Vietnam_Store_Tools_Shipping' )
 			|| ! defined( 'WC_VERSION' ) || '11.4.1' !== WC_VERSION || ! FeaturesUtil::feature_is_enabled( 'fulfillments' ) ) {
 			throw new RuntimeException( 'The GHTK projection requires the verified WooCommerce version and isolated staging configuration.' );
 		}
@@ -228,16 +249,8 @@ final class VST_GHTK_Fulfillments_Pilot {
 
 		$store = WC_Data_Store::load( 'order-fulfillment' );
 		$rows  = $store->read_fulfillments( WC_Order::class, (string) $order_id );
-		$ids   = [ $expected_shipment_id ];
-		// Creation can precede materialization of the connector's durable UUID.
-		// Reuse the row only when VST has bound this UUID to the provisional ID.
-		if ( $is_automatic && $expected_shipment_id === $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_LEGACY_ID, true ) ) {
-			$ids[] = $legacy;
-		}
-		$owned = array_values( array_filter( $rows, static function ( Fulfillment $row ) use ( $ids, $shipment_key, $label ) {
-			return in_array( $row->get_meta( $shipment_key, true ), $ids, true )
-				&& $label === $row->get_tracking_number() && 'ghtk' === $row->get_shipment_provider();
-		} ) );
+		$ids   = $is_automatic ? self::shipment_ids( $order, $expected_shipment_id ) : [ $expected_shipment_id ];
+		$owned = self::matching_rows( $rows, $shipment_key, $ids, $label );
 		$row = $owned[0] ?? null;
 		if ( count( $owned ) > 1 || ( count( $rows ) !== count( $owned ) && ( ! $is_automatic || ! $current['closed'] ) ) ) {
 			throw new RuntimeException( 'The order has a different WooCommerce fulfillment.' );
@@ -245,21 +258,10 @@ final class VST_GHTK_Fulfillments_Pilot {
 
 		self::$projecting_order = (int) $order_id;
 		if ( $current['closed'] ) {
-			if ( $expected_shipment_id !== $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CLOSED_ID, true )
-				|| 'sync' !== ( $raw['action'] ?? '' ) || $label !== ( $raw['response']['order']['label_id'] ?? '' )
-				|| ! in_array( $raw['response']['order']['status'] ?? null, [ -1, '-1' ], true ) ) {
+			if ( ! self::cancellation_proof( $order, $current ) ) {
 				throw new RuntimeException( 'The current GHTK cancellation has not been confirmed.' );
 			}
-
-			if ( $row ) {
-				$id = $row->get_id();
-				$row->delete();
-				if ( ! ( new Fulfillment( $id ) )->get_date_deleted() ) {
-					throw new RuntimeException( 'WooCommerce did not remove the GHTK fulfillment.' );
-				}
-				return $id;
-			}
-			return 0;
+			return self::delete_owned_row( $owned );
 		}
 
 		$evidence         = $raw['response']['order'] ?? [];
@@ -303,6 +305,53 @@ final class VST_GHTK_Fulfillments_Pilot {
 		if ( $status !== $saved->get_status() || ! in_array( $saved->get_meta( $shipment_key, true ), $ids, true )
 			|| $label !== $saved->get_tracking_number() || $items !== $saved->get_items() || ! $saved->is_locked() ) {
 			throw new RuntimeException( 'WooCommerce did not persist the complete GHTK fulfillment.' );
+		}
+		return $id;
+	}
+
+	private static function cancellation_proof( WC_Order $order, $current ) {
+		$data  = $current['data'];
+		$label = (string) $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipping::META_LABEL_ID, true );
+		$raw   = json_decode( (string) $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipping::META_RAW_RESPONSE, true ), true );
+		if ( ! $current['closed'] || ! wp_is_uuid( $current['id'], 4 ) || '-1' !== $data['status_id'] || 'ghtk' !== $data['provider']
+			|| '' === $label || $label !== $data['tracking_code']
+			|| $current['id'] !== $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CLOSED_ID, true )
+			|| 'sync' !== ( $raw['action'] ?? '' ) || true !== ( $raw['response']['success'] ?? false )
+			|| $label !== ( $raw['response']['order']['label_id'] ?? '' )
+			|| ! in_array( $raw['response']['order']['status'] ?? null, [ -1, '-1' ], true ) ) {
+			return null;
+		}
+		return [ 'ids' => self::shipment_ids( $order, $current['id'] ), 'label' => $label ];
+	}
+
+	private static function shipment_ids( WC_Order $order, $shipment_id ) {
+		$ids = [ $shipment_id ];
+		// Reuse a provisional row only when VST has bound its ID to the durable UUID.
+		if ( $shipment_id === $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_LEGACY_ID, true ) ) {
+			$ids[] = 'legacy:' . $order->get_id();
+		}
+		return $ids;
+	}
+
+	private static function matching_rows( $rows, $shipment_key, $ids, $label ) {
+		return array_values( array_filter( $rows, static function ( Fulfillment $row ) use ( $ids, $shipment_key, $label ) {
+			return in_array( $row->get_meta( $shipment_key, true ), $ids, true )
+				&& $label === $row->get_tracking_number() && 'ghtk' === $row->get_shipment_provider();
+		} ) );
+	}
+
+	private static function delete_owned_row( $owned ) {
+		if ( count( $owned ) > 1 ) {
+			throw new RuntimeException( 'More than one native fulfillment matches the cancelled shipment.' );
+		}
+		if ( ! $owned ) {
+			return 0;
+		}
+		$row = $owned[0];
+		$id  = $row->get_id();
+		$row->delete();
+		if ( ! ( new Fulfillment( $id ) )->get_date_deleted() ) {
+			throw new RuntimeException( 'WooCommerce did not remove the GHTK fulfillment.' );
 		}
 		return $id;
 	}
