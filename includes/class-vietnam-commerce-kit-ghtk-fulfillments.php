@@ -78,9 +78,17 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 			return;
 		}
 
-		$items = self::physical_items( $order );
-		if ( $items ) {
-			$order->update_meta_data( self::allocation_key( $snapshot['label'] ), self::sign_allocation( $order->get_id(), $snapshot['label'], $items ) );
+		$key = self::allocation_key( $snapshot['label'] );
+		try {
+			$allocation = self::physical_allocation( $order );
+		} catch ( Throwable $exception ) {
+			self::warn( $order->get_id(), 'Unable to read the GHTK shipment item allocation.' );
+			return;
+		}
+		$products = $raw['request']['products'] ?? [];
+		if ( '' === $order->get_meta( $key, true ) && $allocation && is_array( $products )
+			&& array_column( $products, 'quantity' ) === array_column( $allocation, 'qty' ) ) {
+			$order->update_meta_data( $key, self::sign_allocation( $order->get_id(), $snapshot['label'], $allocation ) );
 		}
 	}
 
@@ -98,11 +106,15 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 		if ( $confirmed_cancellation && self::confirmed_closed( $snapshot ) ) {
 			// Woo can persist terminal status even if one order metadata insert fails.
 			// Also queue a signed fallback only when the terminal snapshot can be re-read.
-			$saved_order = new WC_Order( $order->get_id() );
-			$saved_order->read_meta_data( true );
-			$saved = self::snapshot( $saved_order );
-			if ( self::fingerprint( $saved ) === self::fingerprint( $snapshot ) && self::confirmed_closed( $saved ) ) {
-				$proof = self::cancellation_signatures( $order->get_id(), $saved );
+			try {
+				$saved_order = new WC_Order( $order->get_id() );
+				$saved_order->read_meta_data( true );
+				$saved = self::snapshot( $saved_order );
+				if ( self::fingerprint( $saved ) === self::fingerprint( $snapshot ) && self::confirmed_closed( $saved ) ) {
+					$proof = self::cancellation_signatures( $order->get_id(), $saved );
+				}
+			} catch ( Throwable $exception ) {
+				self::warn( $order->get_id(), 'Unable to re-read GHTK cancellation evidence for the fulfillment job.' );
 			}
 		}
 		self::queue( $order->get_id(), self::fingerprint( $snapshot ), 0, $proof );
@@ -178,10 +190,16 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 
 		$row = reset( $rows );
 		$owned = $row && self::matches( $row, $snapshot );
-		$items = self::physical_items( $order );
-		$allocation = $order->get_meta( self::allocation_key( $snapshot['label'] ), true );
-		if ( ! $items || ! is_string( $allocation ) || ! hash_equals( self::sign_allocation( $order->get_id(), $snapshot['label'], $items ), $allocation )
-			|| count( $rows ) > 1 || ( $row && ( ! $owned || $row->get_items() !== $items ) ) ) {
+		$allocation = self::physical_allocation( $order );
+		$signature = $order->get_meta( self::allocation_key( $snapshot['label'] ), true );
+		if ( ! $allocation || ! is_string( $signature ) || ! hash_equals( self::sign_allocation( $order->get_id(), $snapshot['label'], $allocation ), $signature )
+			|| count( $rows ) > 1 || ( $row && ! $owned ) ) {
+			return;
+		}
+		$items = array_map( static function ( $line ) {
+			return [ 'item_id' => $line['item_id'], 'qty' => $line['qty'] ];
+		}, $allocation );
+		if ( $row && $row->get_items() !== $items ) {
 			return;
 		}
 
@@ -348,14 +366,21 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 		return hash_hmac( 'sha256', wp_json_encode( [ self::ALLOCATION_PREFIX, get_current_blog_id(), $order_id, $label, $items ] ), wp_salt( 'auth' ) );
 	}
 
-	private static function physical_items( WC_Order $order ) {
+	private static function physical_allocation( WC_Order $order ) {
 		$items = [];
 		foreach ( $order->get_items() as $item ) {
 			$product = $item->get_product();
-			if ( ! $product || $product->is_virtual() || $item->get_quantity() < 1 ) {
+			$quantity = $item->get_quantity();
+			if ( ! $product || $product->is_virtual() || $quantity < 1 || (float) (int) $quantity !== (float) $quantity ) {
 				return [];
 			}
-			$items[] = [ 'item_id' => $item->get_id(), 'qty' => $item->get_quantity() ];
+			$items[] = [
+				'item_id' => $item->get_id(),
+				'qty' => (int) $quantity,
+				'product' => $item->get_product_id(),
+				'variation' => $item->get_variation_id(),
+				'sku' => $product->get_sku(),
+			];
 		}
 		return $order->get_refunds() ? [] : $items;
 	}

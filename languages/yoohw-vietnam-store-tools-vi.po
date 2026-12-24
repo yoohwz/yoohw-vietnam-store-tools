@@ -4,7 +4,7 @@ msgstr ""
 "Project-Id-Version: Vietnam Store Toolkit for WooCommerce 1.2.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/yoohw-vietnam-"
 "store-tools\n"
-"POT-Creation-Date: 2026-12-24T05:26:38+00:00\n"
+"POT-Creation-Date: 2026-12-24T05:28:44+00:00\n"
 "PO-Revision-Date: 2026-08-24 00:00:00+0000\n"
 "Last-Translator: YoOhw Studio <support@yoohw.com>\n"
 "Language-Team: Vietnamese\n"
@@ -1595,13 +1595,13 @@ msgstr "Hóa đơn đã thay đổi từ khi trang được tải. Hãy tải l�
 msgid "The invoice edit lock expired. Reload and retry."
 msgstr "Khóa chỉnh sửa hóa đơn đã hết hạn. Hãy tải lại và thử lại."
 
-#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:208
-#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:370
-#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:389
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:226
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:395
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:414
 msgid "Manage this fulfillment through VST GHTK."
 msgstr "Quản lý kiện hàng này qua GHTK trong VST."
 
-#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:383
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:408
 msgid "Another fulfillment update is in progress. Try again."
 msgstr "Kiện hàng đang được cập nhật. Vui lòng thử lại."
 
