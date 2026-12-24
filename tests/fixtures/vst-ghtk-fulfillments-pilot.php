@@ -1,7 +1,11 @@
 <?php
 /**
  * Explicit, single-host staging projection for the VST-115 GHTK pilot.
- * Load only from a staging MU plugin. Run the projection through WP-CLI.
+ * Load only from a staging MU plugin using the synthetic GHTK connection.
+ * To enable automatic mode, set VST_120_AUTO_START (UTC epoch) and
+ * VST_120_EXISTING_ORDER_MAX (highest existing order ID) at cutover. Keep both
+ * values fixed. Automatic reconciliation and the manual smoke share the local
+ * VST_115_LOCAL_LOCK_FILE, but use different fulfillment ownership markers.
  */
 
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Fulfillment;
@@ -15,9 +19,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class VST_GHTK_Fulfillments_Pilot {
 	const ORDER_MARKER = '_vst_115_synthetic_order';
 	const SHIPMENT_KEY = '_vst_115_shipment_id';
+	const AUTO_SHIPMENT_KEY = '_vst_120_shipment_id';
 
-	private static $projecting = false;
-	private static $lock_held  = false;
+	private static $projecting_order = 0;
+	private static $lock_held = false;
+	private static $pending_orders = [];
 
 	public static function register() {
 		add_filter( 'pre_http_request', [ __CLASS__, 'block_ghtk_http' ], PHP_INT_MAX - 1, 3 );
@@ -27,10 +33,14 @@ final class VST_GHTK_Fulfillments_Pilot {
 		foreach ( [ 'create_shipment', 'sync_shipment', 'cancel_shipment', 'save_manual_shipment' ] as $action ) {
 			add_action( 'admin_post_yoohw_vietnam_store_tools_' . $action, [ __CLASS__, 'guard_carrier_admin_write' ], 0 );
 		}
+		if ( defined( 'VST_120_AUTO_START' ) ) {
+			add_action( 'woocommerce_after_order_object_save', [ __CLASS__, 'queue_saved_order' ] );
+			add_action( 'shutdown', [ __CLASS__, 'project_saved_orders' ], PHP_INT_MAX );
+		}
 	}
 
 	public static function block_ghtk_http( $preempt, $request, $url ) {
-		if ( 'staging' === wp_get_environment_type() && defined( 'VST_115_CUTOFF' )
+		if ( 'staging' === wp_get_environment_type() && ( defined( 'VST_115_CUTOFF' ) || defined( 'VST_120_AUTO_START' ) )
 			&& in_array( wp_parse_url( $url, PHP_URL_HOST ), [ 'services-staging.ghtklab.com', 'services.giaohangtietkiem.vn' ], true ) ) {
 			return new WP_Error( 'vst115_ghtk_http_blocked', 'The VST-115 fixture only allows simulated GHTK responses.' );
 		}
@@ -50,8 +60,18 @@ final class VST_GHTK_Fulfillments_Pilot {
 	}
 
 	public static function guard_native_write( Fulfillment $fulfillment ) {
-		if ( ! self::$projecting && self::is_pilot_order( $fulfillment->get_order() ) ) {
+		$order = $fulfillment->get_order();
+		if ( $order && (int) $order->get_id() === self::$projecting_order ) {
+			return $fulfillment;
+		}
+		if ( self::is_pilot_order( $order ) ) {
 			throw new FulfillmentException( 'The VST-115 staging order is managed by the GHTK projection.' );
+		}
+		if ( 'staging' === wp_get_environment_type() && defined( 'VST_120_AUTO_START' ) ) {
+			$saved = $fulfillment->get_id() ? new Fulfillment( $fulfillment->get_id() ) : null;
+			if ( $fulfillment->get_meta( self::AUTO_SHIPMENT_KEY, true ) || ( $saved && $saved->get_meta( self::AUTO_SHIPMENT_KEY, true ) ) ) {
+				throw new FulfillmentException( 'This staging fulfillment is managed by the GHTK projection.' );
+			}
 		}
 
 		return $fulfillment;
@@ -68,26 +88,83 @@ final class VST_GHTK_Fulfillments_Pilot {
 		return $created && $created->getTimestamp() > VST_115_CUTOFF;
 	}
 
+	private static function is_automatic_order( $order ) {
+		if ( ! defined( 'VST_120_AUTO_START' ) || ! is_int( VST_120_AUTO_START ) || VST_120_AUTO_START <= 0 || VST_120_AUTO_START >= time()
+			|| ! defined( 'VST_120_EXISTING_ORDER_MAX' ) || ! is_int( VST_120_EXISTING_ORDER_MAX ) || VST_120_EXISTING_ORDER_MAX < 0
+			|| ! $order instanceof WC_Order || $order->get_id() <= VST_120_EXISTING_ORDER_MAX
+			|| 'yes' === $order->get_meta( self::ORDER_MARKER, true ) ) {
+			return false;
+		}
+
+		$created = $order->get_date_created();
+		return $created && $created->getTimestamp() > VST_120_AUTO_START;
+	}
+
+	public static function queue_saved_order( $order ) {
+		if ( self::is_automatic_order( $order ) && 'staging' === wp_get_environment_type()
+			&& (int) $order->get_id() !== self::$projecting_order
+			&& 'ghtk' === $order->get_meta( '_vck_shipping_provider', true ) ) {
+			self::$pending_orders[ $order->get_id() ] = true;
+		}
+	}
+
+	public static function project_saved_orders() {
+		// Replacement saves the carrier snapshot and the new identity separately.
+		// Read the final snapshot at shutdown, with only one projection per order.
+		$ids = array_keys( self::$pending_orders );
+		self::$pending_orders = [];
+		foreach ( $ids as $order_id ) {
+			try {
+				self::require_staging();
+				self::with_lock( static function () use ( $order_id ) {
+					$order = new WC_Order( $order_id );
+					$order->read_meta_data( true );
+					if ( ! self::is_automatic_order( $order ) || 'ghtk' !== $order->get_meta( '_vck_shipping_provider', true ) ) {
+						return;
+					}
+					$current = Yoohw_Vietnam_Store_Tools_Shipment_Identity::get_current_shipment( $order );
+					try {
+						self::project_current( $order, $current['id'], self::AUTO_SHIPMENT_KEY );
+					} finally {
+						self::$projecting_order = 0;
+					}
+				}, LOCK_EX );
+			} catch ( Throwable $exception ) {
+				wc_get_logger()->warning( $exception->getMessage(), [ 'source' => 'vst-ghtk-fulfillments-pilot', 'order_id' => $order_id ] );
+			}
+		}
+	}
+
 	/**
 	 * The synthetic carrier driver and projection share one lock on this staging host.
 	 */
 	public static function run_serially( callable $operation ) {
-		if ( ! defined( 'WP_CLI' ) || ! WP_CLI || ! defined( 'VST_115_LOCAL_LOCK_FILE' )
-			|| 'staging' !== wp_get_environment_type() || ! defined( 'WP_HTTP_BLOCK_EXTERNAL' ) || ! WP_HTTP_BLOCK_EXTERNAL
-			|| ! class_exists( 'Yoohw_Vietnam_Store_Tools_Internal' ) || ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! defined( 'WP_CLI' ) || ! WP_CLI || ! current_user_can( 'manage_woocommerce' ) ) {
 			throw new RuntimeException( 'Run the GHTK pilot only from an authorized, network-isolated staging CLI.' );
 		}
 
-		if ( ! defined( 'VST_115_CUTOFF' ) || ! is_int( VST_115_CUTOFF ) || VST_115_CUTOFF <= 0 || VST_115_CUTOFF >= time()
-			|| ! defined( 'WC_VERSION' ) || '11.4.1' !== WC_VERSION || ! FeaturesUtil::feature_is_enabled( 'fulfillments' ) ) {
+		if ( ! defined( 'VST_115_CUTOFF' ) || ! is_int( VST_115_CUTOFF ) || VST_115_CUTOFF <= 0 || VST_115_CUTOFF >= time() ) {
 			throw new RuntimeException( 'Set the staging cutoff and enable the verified WooCommerce Fulfillments version first.' );
 		}
+		self::require_staging();
+		return self::with_lock( $operation );
+	}
 
+	private static function require_staging() {
+		if ( ! defined( 'VST_115_LOCAL_LOCK_FILE' ) || 'staging' !== wp_get_environment_type()
+			|| ! defined( 'WP_HTTP_BLOCK_EXTERNAL' ) || ! WP_HTTP_BLOCK_EXTERNAL
+			|| ! class_exists( 'Yoohw_Vietnam_Store_Tools_Internal' ) || ! class_exists( 'Yoohw_Vietnam_Store_Tools_Shipment_Identity' )
+			|| ! defined( 'WC_VERSION' ) || '11.4.1' !== WC_VERSION || ! FeaturesUtil::feature_is_enabled( 'fulfillments' ) ) {
+			throw new RuntimeException( 'The GHTK projection requires the verified WooCommerce version and isolated staging configuration.' );
+		}
 		$settings = Yoohw_Vietnam_Store_Tools_Internal::get_ghtk_connection_settings();
 		if ( 'staging' !== $settings['environment'] || 'vst115-synthetic-only' !== $settings['api_token']
 			|| 'https://services-staging.ghtklab.com' !== $settings['base_url'] ) {
 			throw new RuntimeException( 'The GHTK pilot requires synthetic staging configuration.' );
 		}
+	}
+
+	private static function with_lock( callable $operation, $lock_mode = LOCK_EX | LOCK_NB ) {
 		if ( self::$lock_held ) {
 			return $operation();
 		}
@@ -98,7 +175,7 @@ final class VST_GHTK_Fulfillments_Pilot {
 		}
 
 		try {
-			if ( ! flock( $lock, LOCK_EX | LOCK_NB ) ) {
+			if ( ! flock( $lock, $lock_mode ) ) {
 				throw new RuntimeException( 'A GHTK pilot operation is already running.' );
 			}
 			self::$lock_held = true;
@@ -115,46 +192,58 @@ final class VST_GHTK_Fulfillments_Pilot {
 	public static function project( $order_id, $expected_shipment_id ) {
 		return self::run_serially(
 			static function () use ( $order_id, $expected_shipment_id ) {
-				if ( ! self::is_pilot_order( wc_get_order( $order_id ) ) || ! current_user_can( 'edit_shop_order', $order_id ) ) {
+				$order = wc_get_order( $order_id );
+				if ( ! self::is_pilot_order( $order ) || ! current_user_can( 'edit_shop_order', $order_id ) ) {
 					throw new RuntimeException( 'The GHTK projection requires an authorized CLI operator and a new VST-115 staging order.' );
 				}
 
 				try {
-					return self::project_current( $order_id, $expected_shipment_id );
+					return self::project_current( $order, $expected_shipment_id, self::SHIPMENT_KEY );
 				} finally {
-					self::$projecting = false;
+					self::$projecting_order = 0;
 				}
 			}
 		);
 	}
 
-	private static function project_current( $order_id, $expected_shipment_id ) {
-		$order = wc_get_order( $order_id );
-		if ( ! self::is_pilot_order( $order ) ) {
-			throw new RuntimeException( 'The staging order is no longer eligible.' );
-		}
-
+	private static function project_current( WC_Order $order, $expected_shipment_id, $shipment_key ) {
+		$order_id = $order->get_id();
 		$order->read_meta_data( true );
 		$current = Yoohw_Vietnam_Store_Tools_Shipment_Identity::get_current_shipment( $order );
 		$data    = $current['data'];
 		$label   = (string) $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipping::META_LABEL_ID, true );
 		$raw     = json_decode( (string) $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipping::META_RAW_RESPONSE, true ), true );
 
-		if ( ! wp_is_uuid( $expected_shipment_id, 4 ) || $expected_shipment_id !== $current['id']
+		$legacy = 'legacy:' . $order_id;
+		$is_automatic = self::AUTO_SHIPMENT_KEY === $shipment_key;
+		$is_current_id = wp_is_uuid( $expected_shipment_id, 4 ) || ( $is_automatic && $legacy === $expected_shipment_id );
+		$action = $raw['action'] ?? '';
+		// The installed Internal connector stores the original request on create without an action key.
+		$is_create = '' === $action && ! empty( $raw['request']['order']['id'] );
+		if ( ! $is_current_id || $expected_shipment_id !== $current['id']
 			|| 'ghtk' !== $data['provider'] || '' === $label || $label !== $data['tracking_code']
-			|| true !== ( $raw['response']['success'] ?? false ) ) {
+			|| true !== ( $raw['response']['success'] ?? false ) || ( ! $is_create && 'sync' !== $action ) ) {
 			throw new RuntimeException( 'The current GHTK shipment does not match the requested identity.' );
 		}
 
 		$store = WC_Data_Store::load( 'order-fulfillment' );
 		$rows  = $store->read_fulfillments( WC_Order::class, (string) $order_id );
-		$row   = $rows[0] ?? null;
-		if ( count( $rows ) > 1 || ( $row && ( $expected_shipment_id !== $row->get_meta( self::SHIPMENT_KEY, true )
-			|| $label !== $row->get_tracking_number() || 'ghtk' !== $row->get_shipment_provider() ) ) ) {
+		$ids   = [ $expected_shipment_id ];
+		// Creation can precede materialization of the connector's durable UUID.
+		// Reuse the row only when VST has bound this UUID to the provisional ID.
+		if ( $is_automatic && $expected_shipment_id === $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_LEGACY_ID, true ) ) {
+			$ids[] = $legacy;
+		}
+		$owned = array_values( array_filter( $rows, static function ( Fulfillment $row ) use ( $ids, $shipment_key, $label ) {
+			return in_array( $row->get_meta( $shipment_key, true ), $ids, true )
+				&& $label === $row->get_tracking_number() && 'ghtk' === $row->get_shipment_provider();
+		} ) );
+		$row = $owned[0] ?? null;
+		if ( count( $owned ) > 1 || ( count( $rows ) !== count( $owned ) && ( ! $is_automatic || ! $current['closed'] ) ) ) {
 			throw new RuntimeException( 'The order has a different WooCommerce fulfillment.' );
 		}
 
-		self::$projecting = true;
+		self::$projecting_order = (int) $order_id;
 		if ( $current['closed'] ) {
 			if ( $expected_shipment_id !== $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CLOSED_ID, true )
 				|| 'sync' !== ( $raw['action'] ?? '' ) || $label !== ( $raw['response']['order']['label_id'] ?? '' )
@@ -204,14 +293,14 @@ final class VST_GHTK_Fulfillments_Pilot {
 			if ( '' !== $url ) {
 				$row->set_tracking_url( $url );
 			}
-			$row->update_meta_data( self::SHIPMENT_KEY, $expected_shipment_id );
+			$row->update_meta_data( $shipment_key, $expected_shipment_id );
 			$row->set_locked( true, 'Manage this staging shipment through VST GHTK.' );
 		}
 
 		$row->set_status( $status );
 		$id    = $row->save();
 		$saved = new Fulfillment( $id );
-		if ( $status !== $saved->get_status() || $expected_shipment_id !== $saved->get_meta( self::SHIPMENT_KEY, true )
+		if ( $status !== $saved->get_status() || ! in_array( $saved->get_meta( $shipment_key, true ), $ids, true )
 			|| $label !== $saved->get_tracking_number() || $items !== $saved->get_items() || ! $saved->is_locked() ) {
 			throw new RuntimeException( 'WooCommerce did not persist the complete GHTK fulfillment.' );
 		}
