@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Update with readme.txt only on a reviewed release branch or during an
 # explicitly Human-authorized GA reconciliation.
-PUBLISHED_STABLE_VERSION = "1.2.2"
+PUBLISHED_STABLE_VERSION = "1.2.3"
 CHANGELOG_HISTORY_BASELINE = (
     "1.2.1",
     "1.2.0", "1.1.6", "1.1.5", "1.1.4", "1.1.3", "1.1.2", "1.1.1", "1.1.0", "1.0.2", "1.0.1", "1.0.0",
