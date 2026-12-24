@@ -928,16 +928,15 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_stale_shipment', __( 'Shipment is no longer current.', 'yoohw-vietnam-store-tools' ) );
 		}
 
-		// Internal connector versions may write a cancellation note as soon as the POST is accepted.
-		$connector_domain = 'yoohw-vietnam-store-tools-internal';
-		$connector_note   = 'GHTK shipment cancelled: %s';
-		$translations     = get_translations_for_domain( $connector_domain );
-		$translated_note  = $translations->translate( $connector_note );
-		// Match the gettext filters applied by the connector's translation call.
-		$translated_note = apply_filters( 'gettext', $translated_note, $connector_note, $connector_domain );
-		$translated_note = apply_filters( "gettext_{$connector_domain}", $translated_note, $connector_note, $connector_domain );
-		$optimistic_msg   = sprintf( $translated_note, $label );
-		$note_filter     = static function ( $note, $args ) use ( $order, $optimistic_msg ) {
+		// Capture the translated legacy note when the connector reports POST acceptance.
+		$optimistic_msg  = null;
+		$capture_message = static function ( $translation, $original ) use ( $label, &$optimistic_msg ) {
+			if ( 'GHTK shipment cancelled: %s' === $original ) {
+				$optimistic_msg = sprintf( $translation, $label );
+			}
+			return $translation;
+		};
+		$note_filter     = static function ( $note, $args ) use ( $order, &$optimistic_msg ) {
 			if ( $order->get_id() === ( $args['order_id'] ?? 0 ) && empty( $args['is_customer_note'] )
 				&& $optimistic_msg === ( $note['comment_content'] ?? '' ) ) {
 				$note['comment_content'] = __( 'GHTK accepted the cancellation request. Confirmation is pending.', 'yoohw-vietnam-store-tools' );
@@ -945,11 +944,13 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 			return $note;
 		};
 
+		add_filter( 'gettext_yoohw-vietnam-store-tools-internal', $capture_message, PHP_INT_MAX, 2 );
 		add_filter( 'woocommerce_new_order_note_data', $note_filter, 10, 2 );
 		try {
 			$result = $this->call_provider( $provider, 'cancel', $order );
 		} finally {
 			remove_filter( 'woocommerce_new_order_note_data', $note_filter, 10 );
+			remove_filter( 'gettext_yoohw-vietnam-store-tools-internal', $capture_message, PHP_INT_MAX );
 		}
 		if ( is_wp_error( $result ) ) {
 			return $result;
