@@ -67,17 +67,6 @@ When enabled under Vietnam store > Core features, Classic Checkout and Checkout 
 
 The provider-neutral Electronic Invoice Handoff tracks status, provider references, document history, PDF/XML files, and customer email handling. The plugin does not issue a legal electronic invoice or call an invoice provider API; issuance remains with your provider.
 
-= GHTK Fulfillments integration =
-
-This integration is disabled by default. It requires WooCommerce 11.4.1 with Fulfillments enabled and a configured VST GHTK connector. Enable it in `wp-config.php` with both integer constants:
-
-* `YOOHW_VST_GHTK_FULFILLMENTS_START` is the UTC Unix timestamp of the cutover.
-* `YOOHW_VST_GHTK_FULFILLMENTS_EXISTING_ORDER_MAX` is the highest existing WooCommerce order ID at the cutover (0 for an empty store).
-
-Keep both cutoffs fixed. The integration applies to orders created after the timestamp with IDs above the recorded maximum. It supports one GHTK parcel for a full physical order without refunds. Action Scheduler projects the confirmed GHTK shipment into a locked WooCommerce fulfillment. Manage the parcel using the existing VST GHTK actions. Status `2` retains the fulfillment. A confirmed status `-1` for its exact waybill removes it.
-
-Remove either constant to stop synchronization. WooCommerce keeps the fulfillment records already created. Synchronization failures appear in WooCommerce logs under `yoohw-vst-ghtk-fulfillments`.
-
 = Shipping Fees and Order Tracking =
 
 Native WooCommerce Shipping Zones can be narrowed to one or more Vietnamese wards/communes from the built-in Zone regions tree, where each ward/commune is a child of its province/city. Ward restrictions apply to every shipping method in that zone and work together with the zone's country, province/city, and postcode regions. WooCommerce checks zones in their configured order, so place ward-specific zones above broader fallback zones.
