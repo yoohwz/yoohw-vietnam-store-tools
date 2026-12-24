@@ -916,15 +916,17 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 	}
 
 	private function request_ghtk_cancellation( $order, $provider, $before ) {
-		$label = self::get_ghtk_waybill( $before['data'] ?? [] );
+		$label       = self::get_ghtk_waybill( $before['data'] ?? [] );
+		$lookup_code = trim( (string) ( $before['data']['tracking_code'] ?? '' ) );
 		if ( 'ghtk' !== $provider['id'] || 'ghtk' !== ( $before['data']['provider'] ?? '' ) || empty( $before['id'] )
-			|| '' === $label || ! $this->provider_supports( $provider, 'sync' ) ) {
+			|| '' === $label || ( '' !== $lookup_code && $label !== $lookup_code ) || ! $this->provider_supports( $provider, 'sync' )
+			|| $before['id'] !== Yoohw_Vietnam_Store_Tools_Request_Security::get_post_text( 'ghtk_shipment_id' )
+			|| $label !== Yoohw_Vietnam_Store_Tools_Request_Security::get_post_text( 'ghtk_waybill' ) ) {
 			return new WP_Error( 'yoohw_vietnam_store_tools_shipping_stale_shipment', __( 'Shipment is no longer current.', 'yoohw-vietnam-store-tools' ) );
 		}
 
 		// Internal connector versions may write a cancellation note as soon as the POST is accepted.
-		$lookup_code    = trim( (string) ( $before['data']['tracking_code'] ?? '' ) );
-		$optimistic_msg = sprintf( __( 'GHTK shipment cancelled: %s', 'yoohw-vietnam-store-tools-internal' ), '' !== $lookup_code ? $lookup_code : $label );
+		$optimistic_msg = sprintf( translate( 'GHTK shipment cancelled: %s', 'yoohw-vietnam-store-tools-internal' ), $label );
 		$note_filter    = static function ( $note, $args ) use ( $order, $optimistic_msg ) {
 			if ( $order->get_id() === ( $args['order_id'] ?? 0 ) && empty( $args['is_customer_note'] )
 				&& $optimistic_msg === ( $note['comment_content'] ?? '' ) ) {
@@ -1140,7 +1142,13 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 	}
 
 	private function render_admin_shipping_card_action_button( $order, $provider, $action, $label, $type, $icon, $show_text ) {
-		echo '<button type="button" class="vck-admin-shipping-card__action vck-admin-shipping-card__action--' . esc_attr( $type ) . '" data-vck-shipping-action="' . esc_attr( $action ) . '" data-vck-shipping-order-id="' . esc_attr( $order->get_id() ) . '" data-vck-shipping-provider-id="' . esc_attr( $provider['id'] ) . '" data-vck-shipping-nonce="' . esc_attr( wp_create_nonce( 'yoohw_vietnam_store_tools_shipping_action_' . $order->get_id() ) ) . '" aria-label="' . esc_attr( $label ) . '" title="' . esc_attr( $label ) . '">';
+		echo '<button type="button" class="vck-admin-shipping-card__action vck-admin-shipping-card__action--' . esc_attr( $type ) . '" data-vck-shipping-action="' . esc_attr( $action ) . '" data-vck-shipping-order-id="' . esc_attr( $order->get_id() ) . '" data-vck-shipping-provider-id="' . esc_attr( $provider['id'] ) . '" data-vck-shipping-nonce="' . esc_attr( wp_create_nonce( 'yoohw_vietnam_store_tools_shipping_action_' . $order->get_id() ) ) . '" aria-label="' . esc_attr( $label ) . '" title="' . esc_attr( $label ) . '"';
+		if ( 'cancel' === $type && 'ghtk' === $provider['id'] ) {
+			$current = Yoohw_Vietnam_Store_Tools_Shipment_Identity::get_current_shipment( $order );
+			echo ' data-vck-shipping-shipment-id="' . esc_attr( $current['id'] ) . '"';
+			echo ' data-vck-shipping-waybill="' . esc_attr( self::get_ghtk_waybill( $current['data'] ) ) . '"';
+		}
+		echo '>';
 		echo '<span class="dashicons ' . esc_attr( $icon ) . '" aria-hidden="true"></span>';
 
 		if ( $show_text ) {
@@ -1886,6 +1894,10 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 					appendField('order_id', button.getAttribute('data-vck-shipping-order-id') || '');
 					appendField('provider_id', button.getAttribute('data-vck-shipping-provider-id') || '');
 					appendField('yoohw_vietnam_store_tools_shipping_nonce', button.getAttribute('data-vck-shipping-nonce') || '');
+					if (button.hasAttribute('data-vck-shipping-shipment-id')) {
+						appendField('ghtk_shipment_id', button.getAttribute('data-vck-shipping-shipment-id'));
+						appendField('ghtk_waybill', button.getAttribute('data-vck-shipping-waybill'));
+					}
 
 					if ((button.getAttribute('data-vck-shipping-action') || '') === 'yoohw_vietnam_store_tools_print_shipment') {
 						form.target = '_blank';
