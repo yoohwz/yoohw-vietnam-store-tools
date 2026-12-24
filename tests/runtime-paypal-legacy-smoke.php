@@ -130,7 +130,7 @@ try {
 		vst_assert_same( 2, count( vst104_http( '/capture' ) ), $flow . ' declined capture followed by one successful retry' );
 		vst_assert_same( null, WC()->session->get( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::ATTEMPT_KEY ), $flow . ' attempt cleared after processor' );
 		update_option( 'vst104_fail_refund', true, false );
-		$failed = wc_create_refund( array( 'order_id' => $order_id, 'amount' => 25000, 'refund_payment' => true ) );
+		$failed = wc_create_refund( array( 'order_id' => $order_id, 'amount' => 25000, 'reason' => 'VST104 simulated refund', 'refund_payment' => true ) );
 		vst_assert_true( is_wp_error( $failed ), $flow . ' actual Woo refund propagates transport failure' );
 		vst_assert_same( '', wc_get_order( $order_id )->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META ), $flow . ' failed refund writes no successful conversion ledger' );
 		delete_option( 'vst104_fail_refund' );

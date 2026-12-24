@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 
+	private const PPCP_INVOICE_PREFIX_GETTER = 'WooCommerce\\PayPalCommerce\\ApiClient\\Helper\\InvoicePrefixGetter';
+
 	const GATEWAY_ID             = 'ppcp-gateway';
 	const SETTINGS_OPTION        = 'yoohw_vietnam_store_tools_paypal_conversion_settings';
 	const PPCP_OPTION            = 'woocommerce-ppcp-data-settings';
@@ -576,7 +578,13 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 			$this->fail_adapter_probe( 'INCOMPATIBLE_MODULES', 'modules' );
 			return $modules;
 		}
-		if ( ! $this->has_required_ppcp_services( $modules ) || ! $this->has_supported_ppcp_signatures() ) {
+		$constructor = ( new ReflectionClass( 'WooCommerce\\PayPalCommerce\\WcGateway\\Processor\\RefundProcessor' ) )->getConstructor();
+		$parameters  = $constructor ? $constructor->getParameters() : array();
+		$type        = isset( $parameters[3] ) ? $parameters[3]->getType() : null;
+		$prefix_type = $type instanceof ReflectionNamedType && self::PPCP_INVOICE_PREFIX_GETTER === $type->getName()
+			? self::PPCP_INVOICE_PREFIX_GETTER
+			: 'string';
+		if ( ! $this->has_required_ppcp_services( $modules, $prefix_type ) || ! $this->has_supported_ppcp_signatures( $prefix_type ) ) {
 			return $modules;
 		}
 		$adapter = YOOHW_VIETNAM_STORE_TOOLS_PLUGIN_DIR . 'includes/class-vietnam-commerce-kit-paypal-ppcp-adapter.php';
@@ -586,7 +594,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		}
 		require_once $adapter;
 		if ( class_exists( 'Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module' ) ) {
-			$modules[] = new Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module();
+			$modules[] = new Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type );
 			$this->adapter_incompatible = false;
 			$this->refund_adapter_ready = true;
 			$this->adapter_ready        = true;
@@ -610,9 +618,9 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		return false;
 	}
 
-	private function has_required_ppcp_services( $modules ) {
+	private function has_required_ppcp_services( $modules, $prefix_type ) {
 		$service_module = 'WooCommerce\\PayPalCommerce\\Vendor\\Inpsyde\\Modularity\\Module\\ServiceModule';
-		$required       = $this->required_ppcp_service_types();
+		$required       = $this->required_ppcp_service_types( $prefix_type );
 		$found          = array_fill_keys( array_keys( $required ), false );
 
 		foreach ( $modules as $module ) {
@@ -649,15 +657,23 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		return true;
 	}
 
-	private function required_ppcp_service_types() {
-		return array(
+	private function required_ppcp_service_types( $prefix_type ) {
+		$types = array(
 			'api.endpoint.order'                             => 'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\OrderEndpoint',
 			'api.endpoint.payments'                          => 'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\PaymentsEndpoint',
-			'api.prefix'                                     => 'string',
+			'api.prefix'                                     => $prefix_type,
 			'wcgateway.processor.refunds'                    => 'WooCommerce\\PayPalCommerce\\WcGateway\\Processor\\RefundProcessor',
 			'wcgateway.helper.refund-fees-updater'           => 'WooCommerce\\PayPalCommerce\\WcGateway\\Helper\\RefundFeesUpdater',
 			'woocommerce.logger.woocommerce'                 => 'WooCommerce\\PayPalCommerce\\Vendor\\Psr\\Log\\LoggerInterface',
 		);
+		if ( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type ) {
+			$types['webhook.endpoint.handler']    = 'array';
+			$types['api.host']                    = 'string';
+			$types['api.key']                     = 'string';
+			$types['api.merchant_id']             = 'string';
+			$types['api.helper.paypal-order-lock'] = 'WooCommerce\\PayPalCommerce\\ApiClient\\Helper\\PayPalOrderLock';
+		}
+		return $types;
 	}
 
 	private function callable_returns_type( $factory, $expected_type ) {
@@ -686,7 +702,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		return ! $class->isFinal();
 	}
 
-	private function has_supported_ppcp_signatures() {
+	private function has_supported_ppcp_signatures( $prefix_type ) {
 		$this->adapter_probe = 'PPCP-signatures';
 		try {
 			$refund_class           = new ReflectionClass( 'WooCommerce\\PayPalCommerce\\WcGateway\\Processor\\RefundProcessor' );
@@ -698,7 +714,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 				'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\OrderEndpoint',
 				'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\PaymentsEndpoint',
 				'WooCommerce\\PayPalCommerce\\WcGateway\\Helper\\RefundFeesUpdater',
-				'string',
+				$prefix_type,
 				'WooCommerce\\PayPalCommerce\\Vendor\\Psr\\Log\\LoggerInterface',
 			);
 
@@ -722,6 +738,37 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 				&& $this->constructor_matches( $refund_constructor, $refund_constructor_types, $refund_class->getName() );
 			if ( ! $matches ) {
 				return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+			}
+			$process = $this->get_signature_method( $refund_class, 'process' );
+			if ( $process->getNumberOfRequiredParameters() > 1
+				|| ! $this->method_matches( $process, array( 'WC_Order', '?float', 'string' ), 'bool' ) ) {
+				return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+			}
+			if ( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type ) {
+				$handler = 'WooCommerce\\PayPalCommerce\\Webhooks\\Handler\\RequestHandler';
+				if ( ! interface_exists( $handler ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_MISSING_CLASS', $handler );
+				}
+				$handler_class       = new ReflectionClass( $handler );
+				$this->adapter_probe = $handler;
+				if ( 3 !== count( $handler_class->getMethods() )
+					|| ! $this->method_matches( $this->get_signature_method( $handler_class, 'event_types' ), array(), 'array' )
+					|| ! $this->method_matches( $this->get_signature_method( $handler_class, 'responsible_for_request' ), array( 'WP_REST_Request' ), 'bool' )
+					|| ! $this->method_matches( $this->get_signature_method( $handler_class, 'handle_request' ), array( 'WP_REST_Request' ), 'WP_REST_Response' ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+				}
+				$lock = 'WooCommerce\\PayPalCommerce\\ApiClient\\Helper\\PayPalOrderLock';
+				if ( ! class_exists( $lock ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_MISSING_CLASS', $lock );
+				}
+				if ( ! $this->callable_method_matches( $this->get_signature_method( new ReflectionClass( $lock ), 'acquire' ), array( 'string' ), 'bool' )
+					|| ! $this->callable_method_matches( $this->get_signature_method( new ReflectionClass( $lock ), 'release' ), array( 'string' ), 'void' ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+				}
+				$this->adapter_probe = $prefix_type . '::get';
+				if ( ! $this->callable_method_matches( new ReflectionMethod( $prefix_type, 'get' ), array(), 'string' ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+				}
 			}
 			return true;
 		} catch ( Throwable $error ) {
@@ -789,8 +836,8 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 			}
 			$type = $parameters[ $index ]->getType();
 			if ( ! $type instanceof ReflectionNamedType
-				|| $type->allowsNull()
-				|| ltrim( $type->getName(), '\\' ) !== ltrim( $expected_type, '\\' ) ) {
+				|| $type->allowsNull() !== ( '?' === $expected_type[0] )
+				|| ltrim( $type->getName(), '\\' ) !== ltrim( $expected_type, '?\\' ) ) {
 				return false;
 			}
 		}
@@ -1075,6 +1122,33 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 			throw new InvalidArgumentException( 'Converted refund exceeds the captured USD amount.' );
 		}
 		return $usd_cents;
+	}
+
+	/** Allocate an externally completed USD refund against the original VND order. */
+	public static function calculate_external_refund_vnd( $snapshot, $refunds, $usd_amount ) {
+		if ( ! self::validate_snapshot( $snapshot ) ) {
+			throw new InvalidArgumentException( 'Invalid PayPal USD refund state.' );
+		}
+		$captured_cents = self::usd_to_cents( $snapshot['usd_total'] );
+		$refund_cents   = self::usd_to_cents( $usd_amount );
+		$total_cents    = $refund_cents;
+		$previous_vnd   = 0;
+		foreach ( $refunds as $entry ) {
+			$total_cents  += (int) $entry['usd_cents'];
+			$previous_vnd += self::vnd_to_minor( $entry['vnd_amount'] );
+		}
+		list( $rate, $scale ) = self::decimal_fraction( $snapshot['rate'] );
+		if ( $refund_cents < 1 || $total_cents > $captured_cents || $total_cents > intdiv( PHP_INT_MAX - 50 * $scale, $rate ) ) {
+			throw new InvalidArgumentException( 'Converted refund exceeds the captured USD amount.' );
+		}
+		$total_vnd = $total_cents === $captured_cents
+			? self::vnd_to_minor( $snapshot['vnd_total'] )
+			: intdiv( $total_cents * $rate + 50 * $scale, 100 * $scale );
+		$vnd_amount = (string) ( $total_vnd - $previous_vnd );
+		if ( self::calculate_refund_usd_cents( $snapshot, $refunds, $vnd_amount, $captured_cents ) !== $refund_cents ) {
+			throw new InvalidArgumentException( 'External PayPal refund does not reconcile.' );
+		}
+		return $vnd_amount;
 	}
 
 	public static function convert_decimal_to_usd( $vnd, $rate ) {

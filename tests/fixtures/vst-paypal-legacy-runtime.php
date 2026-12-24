@@ -114,11 +114,17 @@ add_filter( 'pre_http_request', static function ( $preempt, $args, $url ) {
 		}
 		return vst104_response( $order, empty( $match[2] ) ? 200 : 201 );
 	}
-	if ( preg_match( '#^/v2/payments/captures/CAPTURE-VST104-[0-9]+/refund$#', $path ) && 'POST' === $method ) {
+	if ( preg_match( '#^/v2/payments/captures/CAPTURE-(VST104-[0-9]+)/refund$#', $path, $match ) && 'POST' === $method ) {
 		if ( get_option( 'vst104_fail_refund' ) ) {
 			return new WP_Error( 'vst104_simulated_refund_failure', 'Simulated refund transport failure.' );
 		}
-		return vst104_response( array( 'id' => 'REFUND-' . count( $log ), 'status' => 'COMPLETED', 'amount' => $body['amount'] ), 201 );
+		$refund    = array( 'id' => 'REFUND-' . count( $log ), 'status' => 'COMPLETED', 'amount' => $body['amount'], 'invoice_id' => $body['invoice_id'] ?? '' );
+		$option    = 'vst104_order_' . $match[1];
+		$order     = get_option( $option );
+		$payments  = &$order['purchase_units'][0]['payments'];
+		$payments['refunds'][] = $refund;
+		update_option( $option, $order, false );
+		return vst104_response( $refund, 201 );
 	}
 	return new WP_Error( 'vst104_unexpected_paypal_http', 'Unimplemented simulated PayPal endpoint: ' . $method . ' ' . $path );
 }, PHP_INT_MAX, 3 );

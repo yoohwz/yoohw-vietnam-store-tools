@@ -2,7 +2,7 @@
 Contributors: yoohw, baonguyen0310
 Tags: woocommerce, vietnam, vietqr, checkout blocks, shipping
 Requires at least: 6.3
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Requires Plugins: woocommerce
 WC requires at least: 8.9
