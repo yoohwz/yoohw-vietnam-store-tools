@@ -167,25 +167,58 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		}
 		// A Dashboard webhook may lack a Woo order hint before the capture was saved.
 		// The signed capture event plus authenticated single-capture readback binds its refunds.
+		$transaction_id = $order->get_transaction_id();
+		if ( '' !== $transaction_id && $capture->id() !== $transaction_id ) {
+			throw new UnexpectedValueException( 'WooCommerce is already linked to another transaction.' );
+		}
+		if ( '' === $transaction_id ) {
+			$order->set_transaction_id( $capture->id() );
+			$order->save();
+		}
 		$refunds = $payment->refunds();
-		foreach ( $refunds as $refund ) {
-			if ( $refund->status()->is( 'COMPLETED' ) ) {
-				$this->reconcile_refund(
-					$order,
-					$snapshot,
-					array( 'id' => $refund->id(), 'amount' => $refund->amount()->to_array() ),
-					$capture,
-					$refunds
-				);
-				$order->get_data_store()->read( $order );
-			}
+		foreach ( $this->outstanding_refunds( $order, $refunds ) as $refund ) {
+			$this->reconcile_refund(
+				$order,
+				$snapshot,
+				array( 'id' => $refund->id(), 'amount' => $refund->amount()->to_array() ),
+				$capture,
+				$refunds
+			);
+			$order->get_data_store()->read( $order );
 		}
 		if ( ! $this->all_refunds_reconciled( $order, $refunds ) ) {
 			throw new RuntimeException( 'PayPal refunded capture is not yet reconciled.' );
 		}
-		if ( $capture->status()->is( 'PARTIALLY_REFUNDED' ) ) {
+		if ( $capture->status()->is( 'REFUNDED' ) ) {
+			$this->verify_local_total( $order, (int) $snapshot['vnd_total'] );
+		} else {
 			$this->complete_payment( $order, $capture->id() );
 		}
+	}
+
+	private function outstanding_refunds( WC_Order $order, array $provider_refunds ): array {
+		$history   = $order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
+		$recorded  = is_array( $history ) ? array_column( $history, 'refund_id' ) : array();
+		$bound_ids = array();
+		foreach ( $order->get_refunds() as $refund ) {
+			$saved = $refund->get_meta( self::REFUND_RECORD );
+			if ( is_array( $saved ) && isset( $saved['refund_id'] ) ) {
+				$bound_ids[] = $saved['refund_id'];
+			}
+		}
+		$recover = array();
+		$new     = array();
+		foreach ( $provider_refunds as $refund ) {
+			if ( ! $refund->status()->is( 'COMPLETED' ) || in_array( $refund->id(), $recorded, true ) ) {
+				continue;
+			}
+			if ( in_array( $refund->id(), $bound_ids, true ) ) {
+				$recover[] = $refund;
+			} else {
+				$new[] = $refund;
+			}
+		}
+		return array_merge( $recover, $new );
 	}
 
 	private function complete_payment( WC_Order $order, string $capture_id ): void {

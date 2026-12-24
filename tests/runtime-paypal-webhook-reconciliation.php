@@ -111,7 +111,7 @@ try {
 	}
 
 	$early_refund = $args[0] ?? '';
-	if ( in_array( $early_refund, array( 'full-first', 'partial-first', 'capture-after-dashboard' ), true ) ) {
+	if ( in_array( $early_refund, array( 'full-first', 'partial-first', 'capture-after-dashboard', 'capture-after-refund-batch' ), true ) ) {
 		$full       = 'full-first' === $early_refund;
 		$refund     = array(
 			'id'        => 'VST-REFUND-BEFORE-CAPTURE-WEBHOOK',
@@ -128,6 +128,35 @@ try {
 			$remote['purchase_units'][0]['payments']['refunds'][] = $failed;
 		}
 		update_option( $option, $remote, false );
+		if ( 'capture-after-refund-batch' === $early_refund ) {
+			$final                    = $refund;
+			$final['id']              = 'VST-SECOND-REFUND';
+			$final['amount']['value'] = '4.40';
+			$remote['purchase_units'][0]['payments']['captures'][0]['status'] = 'REFUNDED';
+			update_option( $option, $remote, false );
+			vst_assert_same( 409, $deliver( 'PAYMENT.CAPTURE.COMPLETED', $capture )->get_status(), 'Fully refunded capture with lagging refund readback is retried' );
+			vst_assert_same( '25000.00', wc_format_decimal( $reload()->get_total_refunded(), 2 ), 'Lagging readback books only the verified refund' );
+			$remote['purchase_units'][0]['payments']['refunds'][] = $final;
+			update_option( $option, $remote, false );
+			$interrupt = static function ( WC_Order_Refund $record ) {
+				if ( 'PayPal refund VST-SECOND-REFUND' === $record->get_reason() ) {
+					throw new Error( 'Simulated interruption after the second refund write.' );
+				}
+			};
+			add_action( 'woocommerce_after_order_refund_object_save', $interrupt );
+			try {
+				vst_assert_same( 503, $deliver( 'PAYMENT.CAPTURE.COMPLETED', $capture )->get_status(), 'Interrupted catch-up keeps the capture retryable' );
+			} finally {
+				remove_action( 'woocommerce_after_order_refund_object_save', $interrupt );
+			}
+			WC_Cache_Helper::invalidate_cache_group( 'orders' );
+			vst_assert_same( 200, $deliver( 'PAYMENT.CAPTURE.COMPLETED', $capture )->get_status(), 'Capture replay recovers the bound second refund' );
+			vst_assert_same( 2, count( $reload()->get_refunds() ), 'Capture replay does not add a third refund' );
+			vst_assert_same( '135005.00', wc_format_decimal( $reload()->get_total_refunded(), 2 ), 'Catch-up exhausts the exact original VND amount' );
+			vst_assert_true( $reload()->has_status( 'refunded' ), 'Catch-up restores the fully refunded order status' );
+			vst_finish_contract_suite( 'VST-104 capture replay after interrupted refund batch' );
+			return;
+		}
 		if ( 'capture-after-dashboard' === $early_refund ) {
 			unset( $refund['custom_id'] );
 			$refund['links'] = array( array( 'rel' => 'up', 'href' => 'https://api-m.sandbox.paypal.com/v2/payments/captures/' . $capture_id ) );
