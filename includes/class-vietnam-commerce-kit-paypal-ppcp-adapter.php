@@ -15,6 +15,7 @@ use WooCommerce\PayPalCommerce\ApiClient\Entity\RefundCapture;
 use WooCommerce\PayPalCommerce\ApiClient\Endpoint\OrderEndpoint;
 use WooCommerce\PayPalCommerce\ApiClient\Endpoint\PaymentsEndpoint;
 use WooCommerce\PayPalCommerce\ApiClient\Exception\RuntimeException;
+use WooCommerce\PayPalCommerce\ApiClient\Helper\InvoicePrefixGetter;
 use WooCommerce\PayPalCommerce\Vendor\Inpsyde\Modularity\Module\ExtendingModule;
 use WooCommerce\PayPalCommerce\Vendor\Psr\Container\ContainerInterface;
 use WooCommerce\PayPalCommerce\Vendor\Psr\Log\LoggerInterface;
@@ -48,7 +49,16 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 	private $payments_endpoint;
 	private $prefix;
 
-	public function __construct( OrderEndpoint $order_endpoint, PaymentsEndpoint $payments_endpoint, RefundFeesUpdater $refund_fees_updater, string $prefix, LoggerInterface $logger ) {
+	/**
+	 * Initializes the refund processor with the installed PPCP prefix contract.
+	 *
+	 * @param OrderEndpoint                   $order_endpoint Order endpoint.
+	 * @param PaymentsEndpoint                $payments_endpoint Payments endpoint.
+	 * @param RefundFeesUpdater               $refund_fees_updater Refund fees updater.
+	 * @param string|InvoicePrefixGetter      $prefix Verified PPCP invoice prefix dependency.
+	 * @param LoggerInterface                 $logger Logger.
+	 */
+	public function __construct( OrderEndpoint $order_endpoint, PaymentsEndpoint $payments_endpoint, RefundFeesUpdater $refund_fees_updater, $prefix, LoggerInterface $logger ) {
 		parent::__construct( $order_endpoint, $payments_endpoint, $refund_fees_updater, $prefix, $logger );
 		$this->payments_endpoint = $payments_endpoint;
 		$this->prefix            = $prefix;
@@ -102,7 +112,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 		$usd_amount = number_format( $usd_cents / 100, 2, '.', '' );
 		$refund     = new RefundCapture(
 			$capture,
-			$capture->invoice_id() ?: $this->prefix . $wc_order->get_order_number(),
+			$capture->invoice_id() ?: ( is_string( $this->prefix ) ? $this->prefix : $this->prefix->get() ) . $wc_order->get_order_number(),
 			$reason,
 			new Amount( new Money( (float) $usd_amount, 'USD' ) )
 		);

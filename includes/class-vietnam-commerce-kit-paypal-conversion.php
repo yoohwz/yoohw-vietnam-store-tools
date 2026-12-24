@@ -11,6 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 
+	private const PPCP_INVOICE_PREFIX_GETTER = 'WooCommerce\\PayPalCommerce\\ApiClient\\Helper\\InvoicePrefixGetter';
+
 	const GATEWAY_ID             = 'ppcp-gateway';
 	const SETTINGS_OPTION        = 'yoohw_vietnam_store_tools_paypal_conversion_settings';
 	const PPCP_OPTION            = 'woocommerce-ppcp-data-settings';
@@ -576,7 +578,13 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 			$this->fail_adapter_probe( 'INCOMPATIBLE_MODULES', 'modules' );
 			return $modules;
 		}
-		if ( ! $this->has_required_ppcp_services( $modules ) || ! $this->has_supported_ppcp_signatures() ) {
+		$constructor = ( new ReflectionClass( 'WooCommerce\\PayPalCommerce\\WcGateway\\Processor\\RefundProcessor' ) )->getConstructor();
+		$parameters  = $constructor ? $constructor->getParameters() : array();
+		$type        = isset( $parameters[3] ) ? $parameters[3]->getType() : null;
+		$prefix_type = $type instanceof ReflectionNamedType && self::PPCP_INVOICE_PREFIX_GETTER === $type->getName()
+			? self::PPCP_INVOICE_PREFIX_GETTER
+			: 'string';
+		if ( ! $this->has_required_ppcp_services( $modules, $prefix_type ) || ! $this->has_supported_ppcp_signatures( $prefix_type ) ) {
 			return $modules;
 		}
 		$adapter = YOOHW_VIETNAM_STORE_TOOLS_PLUGIN_DIR . 'includes/class-vietnam-commerce-kit-paypal-ppcp-adapter.php';
@@ -610,9 +618,9 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		return false;
 	}
 
-	private function has_required_ppcp_services( $modules ) {
+	private function has_required_ppcp_services( $modules, $prefix_type ) {
 		$service_module = 'WooCommerce\\PayPalCommerce\\Vendor\\Inpsyde\\Modularity\\Module\\ServiceModule';
-		$required       = $this->required_ppcp_service_types();
+		$required       = $this->required_ppcp_service_types( $prefix_type );
 		$found          = array_fill_keys( array_keys( $required ), false );
 
 		foreach ( $modules as $module ) {
@@ -649,11 +657,11 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		return true;
 	}
 
-	private function required_ppcp_service_types() {
+	private function required_ppcp_service_types( $prefix_type ) {
 		return array(
 			'api.endpoint.order'                             => 'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\OrderEndpoint',
 			'api.endpoint.payments'                          => 'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\PaymentsEndpoint',
-			'api.prefix'                                     => 'string',
+			'api.prefix'                                     => $prefix_type,
 			'wcgateway.processor.refunds'                    => 'WooCommerce\\PayPalCommerce\\WcGateway\\Processor\\RefundProcessor',
 			'wcgateway.helper.refund-fees-updater'           => 'WooCommerce\\PayPalCommerce\\WcGateway\\Helper\\RefundFeesUpdater',
 			'woocommerce.logger.woocommerce'                 => 'WooCommerce\\PayPalCommerce\\Vendor\\Psr\\Log\\LoggerInterface',
@@ -686,7 +694,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		return ! $class->isFinal();
 	}
 
-	private function has_supported_ppcp_signatures() {
+	private function has_supported_ppcp_signatures( $prefix_type ) {
 		$this->adapter_probe = 'PPCP-signatures';
 		try {
 			$refund_class           = new ReflectionClass( 'WooCommerce\\PayPalCommerce\\WcGateway\\Processor\\RefundProcessor' );
@@ -698,7 +706,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 				'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\OrderEndpoint',
 				'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\PaymentsEndpoint',
 				'WooCommerce\\PayPalCommerce\\WcGateway\\Helper\\RefundFeesUpdater',
-				'string',
+				$prefix_type,
 				'WooCommerce\\PayPalCommerce\\Vendor\\Psr\\Log\\LoggerInterface',
 			);
 
@@ -722,6 +730,13 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 				&& $this->constructor_matches( $refund_constructor, $refund_constructor_types, $refund_class->getName() );
 			if ( ! $matches ) {
 				return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+			}
+			if ( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type ) {
+				$this->adapter_probe = $prefix_type . '::get';
+				$getter              = new ReflectionMethod( $prefix_type, 'get' );
+				if ( ! $this->callable_method_matches( $getter, array(), 'string' ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+				}
 			}
 			return true;
 		} catch ( Throwable $error ) {

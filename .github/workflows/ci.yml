@@ -564,6 +564,19 @@ jobs:
           "${wp_env[@]}" run cli env "VST_TEST_RUN=$VST_TEST_RUN" wp eval-file wp-content/plugins/yoohw-vietnam-store-tools/tests/runtime-payment-toggle-smoke.php VST-92-PAYMENT --user=1
           node tests/runtime-settings-regressions-http.js
           "${wp_env[@]}" run cli env "VST_TEST_RUN=$VST_TEST_RUN" wp eval-file wp-content/plugins/yoohw-vietnam-store-tools/tests/runtime-settings-regressions-fixture.php VST-90-SETTINGS cleanup --user=1
+      - name: Verify installed PayPal Payments 4.2.3 refund contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          wp_env=(npx --yes @wordpress/env@11.13.0)
+          "${wp_env[@]}" run cli wp plugin install woocommerce-paypal-payments --version=4.2.3 --force --activate
+          "${wp_env[@]}" run cli wp eval '
+            $container = WooCommerce\PayPalCommerce\PPCP::container();
+            if ( ! $container->get( "api.prefix" ) instanceof WooCommerce\PayPalCommerce\ApiClient\Helper\InvoicePrefixGetter
+              || ! $container->get( "wcgateway.processor.refunds" ) instanceof Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor ) {
+                throw new RuntimeException( "Installed PayPal Payments refund contract did not load the VST adapter." );
+            }
+          '
       - name: Stop wp-env
         if: ${{ always() }}
         run: npx --yes @wordpress/env@11.13.0 stop

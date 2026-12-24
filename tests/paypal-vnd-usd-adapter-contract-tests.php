@@ -81,8 +81,10 @@ namespace WooCommerce\PayPalCommerce\ApiClient\Entity {
 
 	class RefundCapture {
 		public $amount;
+		public $invoice_id;
 		public function __construct( $capture, string $invoice_id, string $reason = '', ?Amount $amount = null ) {
-			unset( $capture, $invoice_id, $reason );
+			unset( $capture, $reason );
+			$this->invoice_id = $invoice_id;
 			$this->amount = $amount;
 		}
 	}
@@ -105,6 +107,12 @@ namespace WooCommerce\PayPalCommerce\ApiClient\Endpoint {
 
 namespace WooCommerce\PayPalCommerce\WcGateway\Helper {
 	class RefundFeesUpdater {}
+}
+
+namespace WooCommerce\PayPalCommerce\ApiClient\Helper {
+	class InvoicePrefixGetter {
+		public function get(): string { return 'CONFIGURED-'; }
+	}
 }
 
 namespace WooCommerce\PayPalCommerce\WcGateway\Processor {
@@ -141,6 +149,16 @@ namespace WooCommerce\PayPalCommerce\WcGateway\Processor {
 				throw new \RuntimeException( 'Incompatible helper must never be called.' );
 			}
 		}
+	} elseif ( in_array( getenv( 'VST_PPCP_TEST_SCENARIO' ), array( 'modern-prefix', 'mismatched-prefix' ), true ) ) {
+		class RefundProcessor {
+			use FakeRefundProcessorMethods;
+			public function __construct( OrderEndpoint $orders, PaymentsEndpoint $payments, RefundFeesUpdater $fees, \WooCommerce\PayPalCommerce\ApiClient\Helper\InvoicePrefixGetter $prefix, LoggerInterface $logger ) {
+				unset( $orders, $payments, $fees, $prefix, $logger );
+			}
+			protected function get_payments( Order $order ): Payments {
+				return $order->test_payments();
+			}
+		}
 	} else {
 		class RefundProcessor {
 			use FakeRefundProcessorMethods;
@@ -152,6 +170,7 @@ namespace WooCommerce\PayPalCommerce\WcGateway\Processor {
 }
 
 namespace {
+	use WooCommerce\PayPalCommerce\ApiClient\Helper\InvoicePrefixGetter;
 	use WooCommerce\PayPalCommerce\ApiClient\Endpoint\OrderEndpoint;
 	use WooCommerce\PayPalCommerce\ApiClient\Endpoint\PaymentsEndpoint;
 	use WooCommerce\PayPalCommerce\ApiClient\Entity\Amount;
@@ -221,7 +240,7 @@ namespace {
 			if ( 'api.endpoint.order' === $id ) { return new OrderEndpoint(); }
 			if ( 'api.endpoint.payments' === $id ) { return $this->payments; }
 			if ( 'wcgateway.helper.refund-fees-updater' === $id ) { return new RefundFeesUpdater(); }
-			if ( 'api.prefix' === $id ) { return 'TEST-'; }
+			if ( 'api.prefix' === $id ) { return 'modern-prefix' === getenv( 'VST_PPCP_TEST_SCENARIO' ) ? new InvoicePrefixGetter() : 'TEST-'; }
 			if ( 'woocommerce.logger.woocommerce' === $id ) { return new NullLogger(); }
 			throw new \RuntimeException( 'Unexpected adapter dependency: ' . $id );
 		}
@@ -271,6 +290,18 @@ namespace {
 
 	$service_definitions = vst_ppcp_service_definitions();
 	$probe_scenario = getenv( 'VST_PPCP_TEST_SCENARIO' );
+	if ( 'modern-prefix' === $probe_scenario ) {
+		$service_definitions['api.prefix'] = static function (): InvoicePrefixGetter { return new InvoicePrefixGetter(); };
+	}
+	if ( 'mismatched-prefix' === $probe_scenario ) {
+		$runtime = new Yoohw_Vietnam_Store_Tools_PayPal_Conversion();
+		$runtime->select_legacy_checkout_stack( true );
+		$modules = array( new Fake_PPCP_Service_Module( $service_definitions ) );
+		vst_assert_same( $modules, $runtime->register_ppcp_module( $modules ), 'Mismatched prefix contracts leave modules unchanged' );
+		vst_assert_same( array( 'reason' => 'INCOMPATIBLE_SERVICE_SIGNATURE', 'probe' => 'api.prefix', 'ready' => false ), $runtime->get_adapter_status(), 'Mismatched prefix contracts fail closed' );
+		vst_finish_contract_suite( 'PayPal PPCP mismatched prefix' );
+		exit;
+	}
 	if ( in_array( $probe_scenario, array( 'missing-refund-class', 'incompatible-refund-helper', 'incompatible-refund-signature' ), true ) ) {
 		$runtime = new Yoohw_Vietnam_Store_Tools_PayPal_Conversion();
 		$runtime->select_legacy_checkout_stack( true );
@@ -293,7 +324,7 @@ namespace {
 	if ( PHP_VERSION_ID < 80100 ) {
 		$service_contract_method->setAccessible( true );
 	}
-	$service_contract = $service_contract_method->invoke( $runtime_reflection->newInstanceWithoutConstructor() );
+	$service_contract = $service_contract_method->invoke( $runtime_reflection->newInstanceWithoutConstructor(), 'string' );
 	vst_assert_same( array_keys( $service_definitions ), array_keys( $service_contract ), 'Compatibility preflight requires exactly the six refund services' );
 	$adapter_source = file_get_contents( dirname( __DIR__ ) . '/includes/class-vietnam-commerce-kit-paypal-ppcp-adapter.php' );
 	preg_match_all( "/\\\$container->get\\( '([^']+)' \\)/", $adapter_source, $adapter_service_matches );
@@ -394,6 +425,7 @@ namespace {
 	vst_assert_same( 'REFUND-1', $refunds->refund( $order, $wc_order, 25000.0, 'Partial refund' ), 'Converted refund delegates to PPCP PaymentsEndpoint' );
 	vst_assert_same( 'USD', $container->payments->last_refund->amount->currency_code(), 'Converted refund sends USD to PayPal' );
 	vst_assert_same( 1.0, $container->payments->last_refund->amount->value(), 'Converted refund uses snapshot rate' );
+	vst_assert_same( 'modern-prefix' === $probe_scenario ? 'CONFIGURED-1001' : 'TEST-1001', $container->payments->last_refund->invoice_id, 'Converted refund uses the installed prefix contract' );
 	$history = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
 	vst_assert_same( '25000', $history[0]['vnd_amount'], 'Refund history records the VND amount' );
 	vst_assert_same( 100, $history[0]['usd_cents'], 'Refund history records exact USD cents' );
@@ -479,12 +511,14 @@ namespace {
 	vst_assert_same( $calls, $container->payments->calls, 'Normal PayPal refunds bypass the converted refund endpoint' );
 	vst_assert_same( 0, $normal_order->saves, 'Normal PayPal refunds do not gain conversion metadata' );
 
-	foreach ( array( 'missing-refund-class', 'incompatible-refund-helper', 'incompatible-refund-signature' ) as $scenario ) {
-		$probe_command = 'VST_PPCP_TEST_SCENARIO=' . escapeshellarg( $scenario ) . ' ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __FILE__ ) . ' 2>&1';
-		$probe_output = array();
-		$probe_status = 0;
-		exec( $probe_command, $probe_output, $probe_status );
-		vst_assert_same( 0, $probe_status, $scenario . ' probe exits without a fatal error: ' . implode( "\n", $probe_output ) );
+	if ( 'modern-prefix' !== $probe_scenario ) {
+		foreach ( array( 'missing-refund-class', 'incompatible-refund-helper', 'incompatible-refund-signature', 'modern-prefix', 'mismatched-prefix' ) as $scenario ) {
+			$probe_command = 'VST_PPCP_TEST_SCENARIO=' . escapeshellarg( $scenario ) . ' ' . escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __FILE__ ) . ' 2>&1';
+			$probe_output = array();
+			$probe_status = 0;
+			exec( $probe_command, $probe_output, $probe_status );
+			vst_assert_same( 0, $probe_status, $scenario . ' probe exits without a fatal error: ' . implode( "\n", $probe_output ) );
+		}
 	}
 	vst_finish_contract_suite( 'PayPal PPCP adapter' );
 }
