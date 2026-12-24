@@ -9,6 +9,7 @@ use WooCommerce\PayPalCommerce\ApiClient\Endpoint\OrderEndpoint;
 use WooCommerce\PayPalCommerce\ApiClient\Endpoint\PaymentsEndpoint;
 use WooCommerce\PayPalCommerce\ApiClient\Entity\Capture;
 use WooCommerce\PayPalCommerce\ApiClient\Entity\Order;
+use WooCommerce\PayPalCommerce\ApiClient\Entity\Refund;
 use WooCommerce\PayPalCommerce\ApiClient\Entity\RefundCapture;
 use WooCommerce\PayPalCommerce\ApiClient\Exception\RuntimeException;
 
@@ -42,46 +43,41 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 	 * Read WooCommerce's confirmation separately from VST's provider history.
 	 * The current wc_create_refund call has already saved its provisional refund.
 	 */
-	public function prepare_woo_refund( WC_Order $order, string $vnd_amount ): string {
+	public function prepare_woo_refund( WC_Order $order, WC_Order_Refund $woo_refund, string $vnd_amount, string $reason ): string {
 		$operation = $this->operation( $order );
-		$history   = $order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
-		$history   = is_array( $history ) ? $history : array();
+		$history   = $this->history( $order );
+		$balance   = $this->woo_balance( $order, $woo_refund );
 		$recorded  = (int) array_sum( array_column( $history, 'vnd_amount' ) );
-		$confirmed = 0;
-		$pending   = array();
-		foreach ( $order->get_refunds() as $refund ) {
-			if ( 'VND' !== $refund->get_currency() ) {
-				throw new RuntimeException( 'WooCommerce refund currency does not match the converted order.' );
-			}
-			$amount = wc_format_decimal( $refund->get_amount(), 2 );
-			if ( $refund->get_refunded_payment() ) {
-				$confirmed += (int) $amount;
-			} else {
-				$pending[] = $amount;
-			}
-		}
-		if ( array( wc_format_decimal( $vnd_amount, 2 ) ) !== $pending ) {
-			throw new RuntimeException( 'Converted automatic refunds require exactly one matching provisional WooCommerce refund.' );
+		if ( $woo_refund->get_reason() !== $reason
+			|| ! $this->matches_woo_refund( $order, $woo_refund, $vnd_amount ) ) {
+			throw new RuntimeException( 'The provisional WooCommerce refund does not match the requested refund.' );
 		}
 
-		$known_id = $operation['refund_id'] ?? '';
-		if ( '' !== $known_id && in_array( $known_id, array_column( $history, 'refund_id' ), true ) ) {
-			if ( $confirmed === $recorded ) {
+		$intent = $this->intent( $vnd_amount, $reason );
+		$known  = $operation['refund_id'] ?? '';
+		if ( '' !== $known && in_array( $known, array_column( $history, 'refund_id' ), true ) ) {
+			if ( $balance === $recorded ) {
 				$this->clear( $order );
-			} elseif ( $confirmed === $recorded - (int) $operation['vnd_amount'] && $vnd_amount === $operation['vnd_amount'] ) {
-				// PayPal completed, but WooCommerce did not confirm its local row.
-				// The same retry completes the provisional row without another POST.
-				return $known_id;
+			} elseif ( $balance === $recorded - (int) $operation['vnd_amount']
+				&& $intent === ( $operation['intent'] ?? '' ) && ! wc_get_order( $operation['woo_refund_id'] ?? 0 ) ) {
+				// PayPal and the ledger completed. Only replace the deleted Woo row.
+				$operation['woo_refund_id'] = $woo_refund->get_id();
+				$this->save( $order, $operation );
+				return $known;
 			} else {
 				throw new RuntimeException( 'A completed PayPal refund requires WooCommerce reconciliation.' );
 			}
-		} elseif ( $confirmed !== $recorded ) {
+		} elseif ( $balance !== $recorded ) {
 			throw new RuntimeException( 'WooCommerce and PayPal refund records require reconciliation.' );
+		}
+
+		if ( in_array( $intent, array_column( $history, 'outbound_intent' ), true ) ) {
+			throw new RuntimeException( 'This refund amount and reason were already processed. Use a distinct reason for a separate refund.' );
 		}
 		return '';
 	}
 
-	public function complete( WC_Order $order, Order $paypal_order, RefundCapture $refund, string $vnd_amount, int $usd_cents, array $history ): string {
+	public function complete( WC_Order $order, Order $paypal_order, RefundCapture $refund, WC_Order_Refund $woo_refund, string $vnd_amount, int $usd_cents, array $history ): string {
 		$capture_id = $refund->for_capture()->id();
 		if ( '' === $this->connection || ! preg_match( '#^https://api(?:-m)?(?:\.sandbox)?\.paypal\.com$#D', $this->host )
 			|| ! preg_match( '/^[A-Za-z0-9-]+$/D', $capture_id ) ) {
@@ -94,9 +90,8 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 			'connection'      => $this->connection,
 			'vnd_amount'      => $vnd_amount,
 			'usd_cents'       => $usd_cents,
-			'body_hash'       => hash( 'sha256', wp_json_encode( $refund->to_array() ) ),
 		);
-
+		$intent = $this->intent( $vnd_amount, $refund->note_to_payer() );
 		if ( ! $operation ) {
 			$known_refunds = array_column( $history, 'refund_id' );
 			foreach ( $paypal_order->purchase_units()[0]->payments()->refunds() as $existing ) {
@@ -105,23 +100,42 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 					throw new RuntimeException( 'Resolve the existing PayPal refund before sending another.' );
 				}
 			}
-			$operation = $identity + array(
-				'request_id' => wp_generate_uuid4(),
-				'started_at' => time(),
-				'refund_id'  => '',
+			$request_id = wp_generate_uuid4();
+			$operation  = $identity + array(
+				'request_id'    => $request_id,
+				'invoice_id'    => 'VST-RF-' . $request_id,
+				'intent'        => $intent,
+				'woo_refund_id' => $woo_refund->get_id(),
+				'started_at'    => time(),
+				'refund_id'     => '',
 			);
-			$this->save( $order, $operation );
-		} elseif ( array_intersect_key( $operation, $identity ) !== $identity ) {
+		} elseif ( array_intersect_key( $operation, $identity ) !== $identity
+			|| $intent !== ( $operation['intent'] ?? $intent )
+			|| ( ! empty( $operation['woo_refund_id'] ) && $woo_refund->get_id() !== $operation['woo_refund_id']
+				&& wc_get_order( $operation['woo_refund_id'] ) ) ) {
 			throw new RuntimeException( 'Retry the original converted refund with the same amount, reason and PayPal connection.' );
 		}
 
+		if ( ! empty( $operation['invoice_id'] ) ) {
+			$refund = new RefundCapture( $refund->for_capture(), $operation['invoice_id'], $refund->note_to_payer(), $refund->amount() );
+		}
+		$body_hash = hash( 'sha256', wp_json_encode( $refund->to_array() ) );
+		if ( $body_hash !== ( $operation['body_hash'] ?? $body_hash ) ) {
+			throw new RuntimeException( 'The original PayPal refund request body has changed.' );
+		}
+		$operation['body_hash']     = $body_hash;
+		$operation['intent']        = $intent;
+		$operation['woo_refund_id'] = $woo_refund->get_id();
+		$this->save( $order, $operation );
+
 		if ( '' === $operation['refund_id'] ) {
 			$age = time() - $operation['started_at'];
-			if ( $age < 0 || $age >= self::RETRY_WINDOW ) {
+			if ( $age >= 0 && $age < self::RETRY_WINDOW ) {
+				$operation['refund_id'] = $this->send( $refund, $operation );
+				$this->save( $order, $operation );
+			} elseif ( empty( $operation['invoice_id'] ) ) {
 				throw new RuntimeException( 'The PayPal refund retry window has expired. Reconcile the original request before refunding again.' );
 			}
-			$operation['refund_id'] = $this->send( $refund, $operation );
-			$this->save( $order, $operation );
 		}
 
 		$verified = $this->orders->order( $paypal_order->id() );
@@ -129,22 +143,16 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 		if ( $capture_id !== $this->verified_capture( $order, $verified, $snapshot )->id() ) {
 			throw new RuntimeException( 'The PayPal refund could not be bound to the original capture.' );
 		}
-		foreach ( $verified->purchase_units()[0]->payments()->refunds() as $candidate ) {
-			if ( $operation['refund_id'] !== $candidate->id() ) {
-				continue;
-			}
-			$amount = $candidate->amount();
-			if ( 'USD' !== $amount->currency_code() || number_format( $usd_cents / 100, 2, '.', '' ) !== $amount->value_str() ) {
-				throw new RuntimeException( 'The PayPal refund amount does not match the locked USD amount.' );
-			}
+		$candidate = $this->find_provider_refund( $operation, $verified->purchase_units()[0]->payments()->refunds() );
+		if ( $candidate ) {
 			if ( $candidate->status()->is( 'FAILED' ) || $candidate->status()->is( 'CANCELLED' ) ) {
 				$this->clear( $order );
 				throw new RuntimeException( 'PayPal reports that the refund did not complete.' );
 			}
 			if ( $candidate->status()->is( 'COMPLETED' ) ) {
+				$this->record_completed( $order, $operation, $candidate, $history );
 				return $candidate->id();
 			}
-			break;
 		}
 		throw new RuntimeException( 'PayPal has not confirmed the refund. Retry the same WooCommerce refund to check its status.' );
 	}
@@ -166,6 +174,139 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 			throw new RuntimeException( 'The PayPal capture does not match the converted WooCommerce order.' );
 		}
 		return $capture;
+	}
+
+	/**
+	 * Called only by verified webhook reconciliation under the shared PayPal order lock.
+	 * Return false for a refund unrelated to the current operation.
+	 */
+	public function recover_completed( WC_Order $order, string $capture_id, Refund $refund, array $provider_refunds ): bool {
+		$operation = $this->operation( $order );
+		if ( ! $operation || empty( $operation['woo_refund_id'] ) || empty( $operation['intent'] ) ) {
+			return false;
+		}
+		$candidate = $this->find_provider_refund( $operation, $provider_refunds );
+		if ( ! $candidate || $candidate->id() !== $refund->id() ) {
+			return false;
+		}
+		if ( $capture_id !== $operation['capture_id'] || ! $candidate->status()->is( 'COMPLETED' ) ) {
+			throw new RuntimeException( 'The provider refund does not match the original WooCommerce operation.' );
+		}
+		$history = $this->history( $order );
+		$row     = wc_get_order( $operation['woo_refund_id'] );
+		if ( ! $row instanceof WC_Order_Refund || ! $this->matches_woo_refund( $order, $row, $operation['vnd_amount'] )
+			|| $operation['intent'] !== $this->intent( $operation['vnd_amount'], $row->get_reason() ) ) {
+			throw new RuntimeException( 'Retry the original WooCommerce refund to restore its local record.' );
+		}
+		$balance  = $this->woo_balance( $order, $row );
+		$recorded = in_array( $candidate->id(), array_column( $history, 'refund_id' ), true );
+		$expected = (int) array_sum( array_column( $history, 'vnd_amount' ) );
+		if ( $recorded && ! $row->get_refunded_payment() ) {
+			$expected -= (int) $operation['vnd_amount'];
+		}
+		if ( $balance !== $expected || ( ! $recorded && $row->get_refunded_payment() ) ) {
+			throw new RuntimeException( 'WooCommerce refund totals do not match the confirmed operation.' );
+		}
+		if ( ! $recorded ) {
+			$this->record_completed( $order, $operation, $candidate, $history );
+		}
+		if ( ! $row->get_refunded_payment() ) {
+			$row->set_refunded_payment( true );
+			$row->save();
+			$row->get_data_store()->read( $row );
+			if ( ! $row->get_refunded_payment() ) {
+				throw new RuntimeException( 'Could not confirm the original WooCommerce refund record.' );
+			}
+		}
+		$partial = $order->get_remaining_refund_amount() > 0
+			|| ( count( $row->get_items() ) > 0 && $order->has_free_item() && $order->get_remaining_refund_items() > 0 );
+		if ( ! apply_filters( 'woocommerce_order_is_partially_refunded', $partial, $order->get_id(), $row->get_id() ) ) {
+			$status = apply_filters( 'woocommerce_order_fully_refunded_status', 'refunded', $order->get_id(), $row->get_id() );
+			if ( $status && ! $order->has_status( $status ) && ! $order->update_status( $status ) ) {
+				throw new RuntimeException( 'Could not recover the fully refunded WooCommerce order status.' );
+			}
+		}
+		return true;
+	}
+
+	private function matches_woo_refund( WC_Order $order, WC_Order_Refund $refund, string $vnd ): bool {
+		return $refund->get_parent_id() === $order->get_id() && 'VND' === $refund->get_currency()
+			&& wc_format_decimal( $vnd, 2 ) === wc_format_decimal( $refund->get_amount(), 2 )
+			&& wc_format_decimal( '-' . $vnd, 2 ) === wc_format_decimal( $refund->get_total(), 2 );
+	}
+
+	private function history( WC_Order $order ): array {
+		$history = $order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
+		if ( '' === $history ) {
+			return array();
+		}
+		if ( ! is_array( $history ) ) {
+			throw new RuntimeException( 'Invalid converted refund history.' );
+		}
+		return $history;
+	}
+
+	private function woo_balance( WC_Order $order, WC_Order_Refund $current ): int {
+		$balance = 0;
+		$found   = false;
+		foreach ( $order->get_refunds() as $refund ) {
+			$found = $found || $current->get_id() === $refund->get_id();
+			if ( 'VND' !== $refund->get_currency()
+				|| ( ! $refund->get_refunded_payment() && $current->get_id() !== $refund->get_id() ) ) {
+				throw new RuntimeException( 'WooCommerce contains an unrelated or unconfirmed refund.' );
+			}
+			if ( $refund->get_refunded_payment() ) {
+				$balance += (int) $refund->get_amount();
+			}
+		}
+		if ( ! $found ) {
+			throw new RuntimeException( 'The exact WooCommerce refund record is missing.' );
+		}
+		return $balance;
+	}
+
+	private function intent( string $vnd, string $reason ): string {
+		return hash( 'sha256', wp_json_encode( array( $vnd, trim( $reason ) ) ) );
+	}
+
+	private function find_provider_refund( array $operation, array $refunds ): ?Refund {
+		$known   = $operation['refund_id'];
+		$invoice = $operation['invoice_id'] ?? '';
+		$match   = null;
+		foreach ( $refunds as $refund ) {
+			$id_matches      = '' !== $known && $known === $refund->id();
+			$invoice_matches = '' !== $invoice && $invoice === $refund->invoice_id();
+			if ( ! $id_matches && ! $invoice_matches ) {
+				continue;
+			}
+			if ( $match || ( '' !== $known && ! $id_matches ) || ( '' !== $invoice && ! $invoice_matches )
+				|| 'USD' !== $refund->amount()->currency_code()
+				|| number_format( $operation['usd_cents'] / 100, 2, '.', '' ) !== $refund->amount()->value_str() ) {
+				throw new RuntimeException( 'PayPal refund identity or amount does not match the original request.' );
+			}
+			$match = $refund;
+		}
+		return $match;
+	}
+
+	private function record_completed( WC_Order $order, array $operation, Refund $refund, array $history ): void {
+		$operation['refund_id'] = $refund->id();
+		$this->save( $order, $operation );
+		$history[] = array(
+			'vnd_amount'      => $operation['vnd_amount'],
+			'usd_cents'       => $operation['usd_cents'],
+			'capture_id'      => $operation['capture_id'],
+			'refund_id'       => $refund->id(),
+			'outbound_intent' => $operation['intent'],
+			'created_at'      => gmdate( 'c' ),
+		);
+		$key = Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META;
+		$order->update_meta_data( $key, $history );
+		$order->save_meta_data();
+		$order->read_meta_data( true );
+		if ( $history !== $order->get_meta( $key ) ) {
+			throw new RuntimeException( 'Could not persist the confirmed PayPal refund in the conversion ledger.' );
+		}
 	}
 
 	private function operation( WC_Order $order ): array {

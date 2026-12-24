@@ -243,6 +243,7 @@ namespace {
 	function add_action() {}
 
 	class WC_Order {
+		public function get_id() { return 1; }
 		private $meta;
 		public $saves = 0;
 		public $payment_method = 'ppcp-gateway';

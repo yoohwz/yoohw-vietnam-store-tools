@@ -118,7 +118,7 @@ add_filter( 'pre_http_request', static function ( $preempt, $args, $url ) {
 		if ( get_option( 'vst104_fail_refund' ) ) {
 			return new WP_Error( 'vst104_simulated_refund_failure', 'Simulated refund transport failure.' );
 		}
-		$refund    = array( 'id' => 'REFUND-' . count( $log ), 'status' => 'COMPLETED', 'amount' => $body['amount'] );
+		$refund    = array( 'id' => 'REFUND-' . count( $log ), 'status' => 'COMPLETED', 'amount' => $body['amount'], 'invoice_id' => $body['invoice_id'] ?? '' );
 		$option    = 'vst104_order_' . $match[1];
 		$order     = get_option( $option );
 		$payments  = &$order['purchase_units'][0]['payments'];

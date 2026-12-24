@@ -37,7 +37,7 @@ try {
 	$changed['purchase_units'][0]['payments']['captures'][0]['amount']['currency_code'] = 'EUR';
 	update_option( 'vst104_order_' . $pp_id, $changed, false );
 	$before = count( get_option( 'vst104_http', array() ) );
-	vst_assert_true( is_wp_error( wc_create_refund( array( 'order_id' => $order->get_id(), 'amount' => 25000, 'refund_payment' => true ) ) ), 'Wrong capture currency fails closed in real processor' );
+	vst_assert_true( is_wp_error( wc_create_refund( array( 'order_id' => $order->get_id(), 'amount' => 25000, 'reason' => 'Separate refund', 'refund_payment' => true ) ) ), 'Wrong capture currency fails closed in real processor' );
 	vst_assert_same( $before + 1, count( get_option( 'vst104_http', array() ) ), 'Mismatch performs read only and sends no refund' );
 	update_option( 'vst104_order_' . $pp_id, $remote, false );
 	// Simulate an unavailable adapter and exercise WooCommerce's real dispatch guard.

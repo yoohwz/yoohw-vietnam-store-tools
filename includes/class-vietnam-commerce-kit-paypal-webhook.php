@@ -25,11 +25,13 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 	private $orders;
 	private $lock;
 	private $logger;
+	private $outbound;
 
-	public function __construct( OrderEndpoint $orders, PayPalOrderLock $lock, LoggerInterface $logger ) {
+	public function __construct( OrderEndpoint $orders, PayPalOrderLock $lock, LoggerInterface $logger, Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund $outbound ) {
 		$this->orders = $orders;
 		$this->lock   = $lock;
 		$this->logger = $logger;
+		$this->outbound = $outbound;
 	}
 
 	public function event_types(): array {
@@ -253,6 +255,9 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		if ( ! $refund || ! $refund->status()->is( 'COMPLETED' )
 			|| 'USD' !== $refund->amount()->currency_code() || $usd !== $refund->amount()->value_str() ) {
 			throw new RuntimeException( 'Completed PayPal refund is not available for reconciliation.' );
+		}
+		if ( $this->outbound->recover_completed( $order, $capture->id(), $refund, $provider_refunds ) ) {
+			return;
 		}
 		$history = $order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
 		$history = '' === $history ? array() : $history;

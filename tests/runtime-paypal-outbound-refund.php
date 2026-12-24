@@ -73,7 +73,11 @@ foreach ( array( 'lost-response', 'pending' ) as $scenario ) {
 	$effects           = array();
 	$accepted_refund   = array();
 
-	$simulate = static function ( $preempt, array $http_args, string $url ) use ( $post_path, $host, $scenario, $refund_id, $wc_id, $option, &$remote, &$requests, &$effects, &$accepted_refund ) {
+	$simulate = static function ( $preempt, array $http_args, string $url ) use ( $post_path, $host, $scenario, $pp_id, $refund_id, $wc_id, $option, &$remote, &$requests, &$effects, &$accepted_refund ) {
+		if ( $host === wp_parse_url( $url, PHP_URL_HOST ) && '/v2/checkout/orders/' . $pp_id === wp_parse_url( $url, PHP_URL_PATH )
+			&& 'GET' === ( $http_args['method'] ?? '' ) ) {
+			return vst104_response( $remote );
+		}
 		if ( $host !== wp_parse_url( $url, PHP_URL_HOST ) || $post_path !== wp_parse_url( $url, PHP_URL_PATH )
 			|| 'POST' !== ( $http_args['method'] ?? '' ) ) {
 			return $preempt;
@@ -150,12 +154,10 @@ foreach ( array( 'lost-response', 'pending' ) as $scenario ) {
 		update_option( $option, $remote, false );
 		add_filter( 'pre_http_request', $simulate, PHP_INT_MAX, 3 );
 
-		$foreign = $remote;
-		$foreign['purchase_units'][0]['custom_id'] = (string) ( $wc_id + 1 );
-		update_option( $option, $foreign, false );
+		$remote['purchase_units'][0]['custom_id'] = (string) ( $wc_id + 1 );
 		vst_assert_true( is_wp_error( $refund( 25001 ) ), 'Capture for a different WooCommerce order is rejected' );
 		vst_assert_same( array(), $requests, 'Foreign capture is rejected before any refund POST' );
-		update_option( $option, $remote, false );
+		$remote['purchase_units'][0]['custom_id'] = (string) $wc_id;
 
 		$first = $refund( 25001 );
 		vst_assert_true( is_wp_error( $first ), $scenario . ' WooCommerce rejects the unconfirmed first result' );
@@ -200,6 +202,12 @@ foreach ( array( 'lost-response', 'pending' ) as $scenario ) {
 			vst_assert_same( 1, count( $requests ), 'Mismatched readback of a known refund does not send another POST' );
 			vst_assert_true( empty( $reload()->get_meta( $history_key ) ), 'Mismatched readback does not post to the conversion ledger' );
 
+			$mismatched = $accepted_refund;
+			$mismatched['invoice_id'] = 'foreign-operation';
+			$remote['purchase_units'][0]['payments']['refunds'] = array( $mismatched );
+			vst_assert_true( is_wp_error( $refund( 25001 ) ), 'A completed provider refund with the wrong invoice remains unposted' );
+			vst_assert_same( 1, count( $requests ), 'Wrong invoice readback does not issue another POST' );
+
 			$remote['purchase_units'][0]['payments']['refunds'] = array( $accepted_refund );
 			update_option( $option, $remote, false );
 		}
@@ -217,6 +225,26 @@ foreach ( array( 'lost-response', 'pending' ) as $scenario ) {
 		vst_assert_same( array( $refund_id ), array_column( $ledger, 'refund_id' ), $scenario . ' posts the verified provider refund ID once' );
 		vst_assert_same( array( 100 ), array_column( $ledger, 'usd_cents' ), $scenario . ' ledger agrees with the confirmed USD amount' );
 
+		$before_duplicate = count( $requests );
+		vst_assert_true( is_wp_error( $refund( 25001 ) ), $scenario . ' a duplicate after WooCommerce finished is declined' );
+		vst_assert_same( $before_duplicate, count( $requests ), $scenario . ' a duplicate after WooCommerce finished makes no POST' );
+		vst_assert_same( 1, count( $reload()->get_refunds() ), $scenario . ' decline leaves only the confirmed WooCommerce refund' );
+
+		if ( 'lost-response' === $scenario ) {
+			$interrupt = static function ( int $order_id ) use ( $wc_id ): void {
+				if ( $wc_id === $order_id ) {
+					throw new RuntimeException( 'Simulated WooCommerce finalization failure.' );
+				}
+			};
+			add_action( 'woocommerce_order_refunded', $interrupt, PHP_INT_MAX );
+			try {
+				vst_assert_true( is_wp_error( $refund( 110004 ) ), 'WooCommerce reports interrupted local finalization after PayPal completion' );
+			} finally {
+				remove_action( 'woocommerce_order_refunded', $interrupt, PHP_INT_MAX );
+			}
+			vst_assert_same( 1, count( $reload()->get_refunds() ), 'WooCommerce removed the interrupted local refund row' );
+			vst_assert_same( 3, count( $requests ), 'The distinct second refund reached PayPal before local finalization failed' );
+		}
 		$remaining = $refund( 110004 );
 		vst_assert_true( $remaining instanceof WC_Order_Refund, $scenario . ' confirmed first WooCommerce refund permits a distinct later refund' );
 		vst_assert_same( 'lost-response' === $scenario ? 3 : 2, count( $requests ), $scenario . ' later refund makes exactly one additional POST' );
