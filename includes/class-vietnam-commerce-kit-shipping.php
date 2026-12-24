@@ -353,9 +353,15 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 				$order->update_meta_data( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_LEGACY_ID, $closed_ghtk_id );
 			}
 			$order->update_meta_data( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CLOSED_ID, $closed_ghtk_id );
+			if ( class_exists( 'Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments' ) ) {
+				Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments::record_cancellation( $order, $closed_ghtk_id, $data['tracking_code'] );
+			}
 		}
 
 		$order->save();
+		if ( 'ghtk' === $provider['id'] && class_exists( 'Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments' ) ) {
+			Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments::queue_saved_shipment( $order );
+		}
 
 		return true;
 	}
