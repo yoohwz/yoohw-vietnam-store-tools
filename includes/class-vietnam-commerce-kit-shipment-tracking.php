@@ -5,6 +5,11 @@
  * @package VietnamCommerceKit
  */
 
+use Automattic\WooCommerce\Admin\Features\Fulfillments\Fulfillment;
+use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentUtils;
+use Automattic\WooCommerce\Admin\Features\Fulfillments\Providers\CustomShippingProvider;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -22,6 +27,7 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Tracking {
 	const LOOKUP_RATE_WINDOW        = 600;
 
 	public function __construct() {
+		add_filter( 'woocommerce_fulfillment_shipping_providers', [ $this, 'add_fulfillment_providers' ], 30 );
 		add_filter( 'woocommerce_get_sections_shipping', [ $this, 'add_settings_section' ] );
 		add_filter( 'woocommerce_get_settings_shipping', [ $this, 'get_settings' ], 20, 2 );
 		add_filter( 'woocommerce_admin_settings_sanitize_option_' . self::OPTION_TEMPLATE_OVERRIDES, [ $this, 'sanitize_multiline_option' ], 20 );
@@ -37,6 +43,39 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Tracking {
 		add_action( 'woocommerce_thankyou', [ $this, 'render_order_timeline' ], 26 );
 		add_action( 'woocommerce_view_order', [ $this, 'render_order_timeline' ], 26 );
 		add_action( 'init', [ $this, 'register_lookup_tools' ] );
+	}
+
+	/**
+	 * The cutoff is a fixed UNIX timestamp configured only on staging.
+	 */
+	private static function is_fulfillments_pilot_enabled() {
+		return defined( 'YOOHW_VST_FULFILLMENTS_PILOT_START' )
+			&& is_int( YOOHW_VST_FULFILLMENTS_PILOT_START )
+			&& YOOHW_VST_FULFILLMENTS_PILOT_START > 0
+			&& 'staging' === wp_get_environment_type()
+			&& defined( 'WC_VERSION' )
+			&& version_compare( WC_VERSION, '11.4.1', '>=' )
+			&& is_callable( [ FeaturesUtil::class, 'feature_is_enabled' ] )
+			&& FeaturesUtil::feature_is_enabled( 'fulfillments' );
+	}
+
+	public function add_fulfillment_providers( $providers ) {
+		if ( ! self::is_fulfillments_pilot_enabled() || ! is_array( $providers ) || ! class_exists( CustomShippingProvider::class ) ) {
+			return $providers;
+		}
+
+		foreach ( Yoohw_Vietnam_Store_Tools_Shipping::get_manual_shipping_providers() as $id => $provider ) {
+			if ( 'other' === $id || isset( $providers[ $id ] ) ) {
+				continue;
+			}
+
+			$template = self::get_tracking_url_template( $id );
+			$template = self::template_has_placeholder( $template ) ? self::sanitize_tracking_template( $template ) : '';
+			$template = str_replace( [ '{tracking_code}', '%1$s', '%s' ], '__PLACEHOLDER__', $template );
+			$providers[ $id ] = new CustomShippingProvider( $id, $provider['name'], '', $template );
+		}
+
+		return $providers;
 	}
 
 	public function add_settings_section( $sections ) {
@@ -838,8 +877,60 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Tracking {
 		return false;
 	}
 
+	/**
+	 * Called only after the existing public lookup has verified the order.
+	 */
+	private function get_lookup_fulfillments( $order, $shipping ) {
+		if ( ! self::is_fulfillments_pilot_enabled() || ! is_callable( [ FulfillmentUtils::class, 'get_provider_display_name' ] ) ) {
+			return [];
+		}
+
+		$created = $order->get_date_created();
+		if ( ! $created || $created->getTimestamp() <= YOOHW_VST_FULFILLMENTS_PILOT_START
+			|| ! empty( $shipping['provider'] ) || ! empty( $shipping['tracking_code'] )
+			|| ! empty( $shipping['label_id'] ) || ! empty( $shipping['tracking_id'] )
+			|| $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CURRENT_ID, true ) ) {
+			return [];
+		}
+
+		try {
+			$store        = WC_Data_Store::load( 'order-fulfillment' );
+			$fulfillments = $store->read_fulfillments( WC_Order::class, (string) $order->get_id() );
+		} catch ( Throwable $error ) {
+			return [];
+		}
+
+		$providers = FulfillmentUtils::get_shipping_providers();
+		$shipments = [];
+		foreach ( $fulfillments as $fulfillment ) {
+			if ( ! $fulfillment instanceof Fulfillment || ! $fulfillment->get_is_fulfilled()
+				|| 'manual-entry' !== $fulfillment->get_meta( '_shipping_option', true ) ) {
+				continue;
+			}
+
+			$code = trim( (string) $fulfillment->get_tracking_number() );
+			if ( '' === $code ) {
+				continue;
+			}
+
+			$id  = $fulfillment->get_shipment_provider();
+			$url = $fulfillment->get_tracking_url();
+			if ( ! $url && isset( $providers[ $id ] ) ) {
+				$url = $providers[ $id ]->get_tracking_url( $code );
+			}
+			$shipments[] = [
+				'carrier' => FulfillmentUtils::get_provider_display_name( $fulfillment ),
+				'code'    => Yoohw_Vietnam_Store_Tools_Shipping::get_display_tracking_code( $id, $code ),
+				'url'     => preg_match( '#^https?://#i', (string) $url ) ? esc_url_raw( $url, [ 'http', 'https' ] ) : '',
+			];
+		}
+
+		return $shipments;
+	}
+
 	private function get_lookup_result_html( $order ) {
 		$shipping              = Yoohw_Vietnam_Store_Tools_Shipping::get_order_shipping_data( $order );
+		$fulfillments          = $this->get_lookup_fulfillments( $order, $shipping );
 		$display_tracking_code = Yoohw_Vietnam_Store_Tools_Shipping::get_display_tracking_code( $shipping['provider'], $shipping['tracking_code'] );
 		$show_shipping_status  = class_exists( 'Yoohw_Vietnam_Store_Tools_Internal' ) || ! empty( self::get_timeline( $order ) );
 		$rows                  = [
@@ -863,6 +954,15 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Tracking {
 					<?php if ( '' !== trim( (string) $value ) ) : ?><div><dt><?php echo esc_html( $label ); ?></dt><dd><?php echo esc_html( $value ); ?></dd></div><?php endif; ?>
 				<?php endforeach; ?>
 			</dl>
+			<?php foreach ( $fulfillments as $fulfillment ) : ?>
+				<dl>
+					<?php if ( '' !== $fulfillment['carrier'] ) : ?>
+						<div><dt><?php esc_html_e( 'Shipping provider', 'yoohw-vietnam-store-tools' ); ?></dt><dd><?php echo esc_html( $fulfillment['carrier'] ); ?></dd></div>
+					<?php endif; ?>
+					<div><dt><?php esc_html_e( 'Tracking code', 'yoohw-vietnam-store-tools' ); ?></dt><dd><?php echo esc_html( $fulfillment['code'] ); ?></dd></div>
+				</dl>
+				<?php if ( '' !== $fulfillment['url'] ) : ?><p><a class="button" href="<?php echo esc_url( $fulfillment['url'] ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Track on carrier website', 'yoohw-vietnam-store-tools' ); ?></a></p><?php endif; ?>
+			<?php endforeach; ?>
 			<?php if ( '' !== $shipping['tracking_url'] && '' !== $shipping['tracking_code'] ) : ?><p><a class="button" href="<?php echo esc_url( $shipping['tracking_url'] ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Track on carrier website', 'yoohw-vietnam-store-tools' ); ?></a></p><?php endif; ?>
 			<?php echo $this->get_timeline_html( $order ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped by renderer. ?>
 		</section>
