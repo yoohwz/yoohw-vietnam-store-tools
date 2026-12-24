@@ -640,7 +640,7 @@ jobs:
           fi
           test "$(awk -F': ' '/^Stable tag:/ {print $2; exit}' plugin-check-dist/readme.txt)" = "$PLUGIN_VERSION"
           # The action creates .wp-env.json. Merge the test-only memory limit into that config.
-          printf '%s\n' '{"config":{"WP_MEMORY_LIMIT":"512M","WP_MAX_MEMORY_LIMIT":"512M"}}' > .wp-env.override.json
+          printf '%s\n' '{"config":{"WP_MEMORY_LIMIT":"1024M","WP_MAX_MEMORY_LIMIT":"1024M"}}' > .wp-env.override.json
       - name: Run WordPress Plugin Check
         uses: wordpress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
         with:
