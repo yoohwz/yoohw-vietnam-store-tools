@@ -230,7 +230,9 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 		}
 		$partial = $order->get_remaining_refund_amount() > 0
 			|| ( count( $row->get_items() ) > 0 && $order->has_free_item() && $order->get_remaining_refund_items() > 0 );
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Honor WooCommerce's existing partial-refund policy during recovery.
 		if ( ! apply_filters( 'woocommerce_order_is_partially_refunded', $partial, $order->get_id(), $row->get_id() ) ) {
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Honor WooCommerce's existing full-refund status policy during recovery.
 			$status = apply_filters( 'woocommerce_order_fully_refunded_status', 'refunded', $order->get_id(), $row->get_id() );
 			if ( $status && ! $order->has_status( $status ) && ! $order->update_status( $status ) ) {
 				throw new RuntimeException( 'Could not recover the fully refunded WooCommerce order status.' );

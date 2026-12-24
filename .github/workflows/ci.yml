@@ -509,8 +509,11 @@ jobs:
           JSON
           npx --yes @wordpress/env@11.13.0 start --update
           wp_env=(npx --yes @wordpress/env@11.13.0)
-          "${wp_env[@]}" run cli wp plugin install woocommerce --version=11.1.2 --activate
-          "${wp_env[@]}" run cli wp plugin install woocommerce-paypal-payments --version=4.1.3 --activate
+          # wp-env consumes --version itself. Install the pinned WordPress.org archives.
+          "${wp_env[@]}" run cli wp plugin install https://downloads.wordpress.org/plugin/woocommerce.11.1.2.zip --force
+          "${wp_env[@]}" run cli wp plugin install https://downloads.wordpress.org/plugin/woocommerce-paypal-payments.4.1.3.zip --force
+          "${wp_env[@]}" run cli wp plugin activate woocommerce woocommerce-paypal-payments
+          "${wp_env[@]}" run cli wp plugin is-active woocommerce-paypal-payments
           "${wp_env[@]}" run cli wp plugin activate yoohw-vietnam-store-tools
       - name: Verify legacy and HPOS order storage
         shell: bash
@@ -570,7 +573,8 @@ jobs:
         run: |
           set -euo pipefail
           wp_env=(npx --yes @wordpress/env@11.13.0)
-          "${wp_env[@]}" run cli wp plugin install woocommerce-paypal-payments --version=4.2.3 --force --activate
+          "${wp_env[@]}" run cli wp plugin install https://downloads.wordpress.org/plugin/woocommerce-paypal-payments.4.2.3.zip --force
+          "${wp_env[@]}" run cli wp plugin activate woocommerce-paypal-payments
           "${wp_env[@]}" run cli wp eval '
             $container = WooCommerce\PayPalCommerce\PPCP::container();
             $handlers = $container->get( "webhook.endpoint.handler" );

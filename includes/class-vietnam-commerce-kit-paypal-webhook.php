@@ -305,6 +305,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		} elseif ( wc_format_decimal( $expected_vnd + (int) $vnd, 2 ) === wc_format_decimal( $snapshot['vnd_total'], 2 )
 			&& ! $order->has_status( 'refunded' ) ) {
 			// The refund row may have survived before WooCommerce set the parent status.
+			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Honor WooCommerce's existing full-refund status policy during recovery.
 			$status = apply_filters( 'woocommerce_order_fully_refunded_status', 'refunded', $order->get_id(), $record->get_id() );
 			if ( $status && ! $order->has_status( $status ) && ! $order->update_status( $status ) ) {
 				throw new RuntimeException( 'Could not restore the fully refunded order status.' );
