@@ -18,12 +18,13 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 	const GROUP = 'yoohw-vietnam-store-tools';
 	const OWNER_KEY = '_yoohw_vst_ghtk_shipment';
 	const PROOF_PREFIX = '_yoohw_vst_ghtk_closed_';
+	const ALLOCATION_PREFIX = '_yoohw_vst_ghtk_items_';
 
 	private $writing = null;
 	private $native_locks = [];
 
 	public function __construct() {
-		add_action( self::ACTION, [ $this, 'reconcile' ], 10, 3 );
+		add_action( self::ACTION, [ $this, 'reconcile' ], 10, 4 );
 		add_filter( 'woocommerce_fulfillment_before_create', [ $this, 'guard_create' ] );
 		add_filter( 'woocommerce_fulfillment_before_update', [ $this, 'guard_change' ] );
 		add_filter( 'woocommerce_fulfillment_before_delete', [ $this, 'guard_change' ] );
@@ -55,18 +56,35 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 			return;
 		}
 
-		$owners = [ $shipment_id ];
-		if ( $shipment_id === $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_LEGACY_ID, true ) ) {
-			$owners[] = 'legacy:' . $order->get_id();
+		$snapshot = self::snapshot( $order );
+		if ( $shipment_id !== $snapshot['id'] || $label !== $snapshot['label'] || ! self::confirmed_closed( $snapshot ) ) {
+			return;
 		}
-
-		foreach ( $owners as $owner ) {
-			$signature = self::sign_cancellation( $order->get_id(), $owner, $label, $shipment_id );
-			$order->update_meta_data( self::proof_key( $owner, $label ), [ $shipment_id, $signature ] );
+		foreach ( self::cancellation_signatures( $order->get_id(), $snapshot ) as $owner => $proof ) {
+			$order->update_meta_data( self::proof_key( $owner, $label ), $proof );
 		}
 	}
 
-	public static function queue_saved_shipment( WC_Order $order ) {
+	public static function record_created_allocation( WC_Order $order ) {
+		if ( ! self::eligible( $order ) ) {
+			return;
+		}
+
+		$snapshot = self::snapshot( $order );
+		$raw = $snapshot['raw'];
+		if ( 'ghtk' !== $snapshot['provider'] || '' === $snapshot['label'] || $snapshot['label'] !== $snapshot['tracking']
+			|| isset( $raw['action'] ) || empty( $raw['request']['order']['id'] ) || true !== ( $raw['response']['success'] ?? false )
+			|| $snapshot['label'] !== ( $raw['response']['order']['label'] ?? '' ) ) {
+			return;
+		}
+
+		$items = self::physical_items( $order );
+		if ( $items ) {
+			$order->update_meta_data( self::allocation_key( $snapshot['label'] ), self::sign_allocation( $order->get_id(), $snapshot['label'], $items ) );
+		}
+	}
+
+	public static function queue_saved_shipment( WC_Order $order, $confirmed_cancellation = false ) {
 		if ( ! self::eligible( $order ) || ( is_callable( [ $order, 'get_last_save_error' ] ) && $order->get_last_save_error() ) ) {
 			return;
 		}
@@ -76,12 +94,23 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 			return;
 		}
 
-		self::queue( $order->get_id(), self::fingerprint( $snapshot ), 0 );
+		$proof = [];
+		if ( $confirmed_cancellation && self::confirmed_closed( $snapshot ) ) {
+			// Woo can persist terminal status even if one order metadata insert fails.
+			// Also queue a signed fallback only when the terminal snapshot can be re-read.
+			$saved_order = new WC_Order( $order->get_id() );
+			$saved_order->read_meta_data( true );
+			$saved = self::snapshot( $saved_order );
+			if ( self::fingerprint( $saved ) === self::fingerprint( $snapshot ) && self::confirmed_closed( $saved ) ) {
+				$proof = self::cancellation_signatures( $order->get_id(), $saved );
+			}
+		}
+		self::queue( $order->get_id(), self::fingerprint( $snapshot ), 0, $proof );
 	}
 
-	private static function queue( $order_id, $fingerprint, $attempt ) {
+	private static function queue( $order_id, $fingerprint, $attempt, $proof ) {
 		try {
-			$args = [ $order_id, $fingerprint, $attempt ];
+			$args = [ $order_id, $fingerprint, $attempt, $proof ];
 			$when = time() + ( $attempt ? 10 * $attempt : 0 );
 			if ( ! as_schedule_single_action( $when, self::ACTION, $args, self::GROUP, true )
 				&& ! as_has_scheduled_action( self::ACTION, $args, self::GROUP ) ) {
@@ -92,7 +121,7 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 		}
 	}
 
-	public function reconcile( $order_id, $fingerprint, $attempt ) {
+	public function reconcile( $order_id, $fingerprint, $attempt, $proof = [] ) {
 		if ( ! self::is_enabled() || ! self::eligible( wc_get_order( $order_id ) ) ) {
 			return;
 		}
@@ -107,12 +136,12 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 			$order = new WC_Order( $order_id );
 			$order->read_meta_data( true );
 			if ( self::eligible( $order ) ) {
-				$this->project( $order, $fingerprint );
+				$this->project( $order, $fingerprint, $proof );
 			}
 		} catch ( Throwable $exception ) {
 			self::warn( $order_id, 'GHTK fulfillment synchronization could not finish.' );
 			if ( $attempt < 3 ) {
-				self::queue( $order_id, $fingerprint, $attempt + 1 );
+				self::queue( $order_id, $fingerprint, $attempt + 1, $proof );
 			}
 		} finally {
 			$this->writing = null;
@@ -122,14 +151,17 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 		}
 	}
 
-	private function project( WC_Order $order, $fingerprint ) {
+	private function project( WC_Order $order, $fingerprint, $proof ) {
 		$snapshot = self::snapshot( $order );
 		$rows = self::rows( $order->get_id() );
-		foreach ( $rows as $index => $row ) {
-			if ( ! $this->can_remove( $order, $row, $snapshot ) ) {
-				continue;
-			}
+		$cancelled = array_filter( $rows, function ( Fulfillment $row ) use ( $order, $snapshot, $proof ) {
+			return $this->can_remove( $order, $row, $snapshot, $proof );
+		} );
+		if ( count( $cancelled ) > 1 ) {
+			throw new RuntimeException( 'More than one native fulfillment matches verified cancellation evidence.' );
+		}
 
+		foreach ( $cancelled as $index => $row ) {
 			$this->writing = $row;
 			$id = $row->get_id();
 			$row->delete();
@@ -147,7 +179,9 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 		$row = reset( $rows );
 		$owned = $row && self::matches( $row, $snapshot );
 		$items = self::physical_items( $order );
-		if ( ! $items || count( $rows ) > 1 || ( $row && ( ! $owned || $row->get_items() !== $items ) ) ) {
+		$allocation = $order->get_meta( self::allocation_key( $snapshot['label'] ), true );
+		if ( ! $items || ! is_string( $allocation ) || ! hash_equals( self::sign_allocation( $order->get_id(), $snapshot['label'], $items ), $allocation )
+			|| count( $rows ) > 1 || ( $row && ( ! $owned || $row->get_items() !== $items ) ) ) {
 			return;
 		}
 
@@ -156,7 +190,8 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 			return;
 		}
 
-		if ( ! $row ) {
+		$creating = ! $row;
+		if ( $creating ) {
 			$row = new Fulfillment();
 			$row->set_entity_type( WC_Order::class );
 			$row->set_entity_id( (string) $order->get_id() );
@@ -173,12 +208,30 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 		$row->set_locked( true, __( 'Manage this fulfillment through VST GHTK.', 'yoohw-vietnam-store-tools' ) );
 		$row->set_status( $status );
 		$this->writing = $row;
-		$id = $row->save();
-		$this->writing = null;
-		$saved = new Fulfillment( $id );
-		if ( ! self::matches( $saved, $snapshot ) || $saved->get_items() !== $items || $status !== $saved->get_status() || ! $saved->is_locked() ) {
-			throw new RuntimeException( 'The GHTK fulfillment was not fully saved.' );
+		try {
+			$saved = new Fulfillment( $row->save() );
+			if ( ! self::complete_row( $saved, $snapshot, $items, $status ) ) {
+				throw new RuntimeException( 'The GHTK fulfillment was not fully saved.' );
+			}
+		} catch ( Throwable $exception ) {
+			// Woo inserts the native row before its metadata. Roll back only the new
+			// incomplete row allocated by this call, while the order lock is held.
+			if ( $creating && $row->get_id() ) {
+				$partial = new Fulfillment( $row->get_id() );
+				if ( WC_Order::class === $partial->get_entity_type() && (int) $partial->get_entity_id() === $order->get_id()
+					&& ! $partial->get_date_deleted() && ! self::complete_row( $partial, $snapshot, $items, $status ) ) {
+					$this->writing = $partial;
+					$partial->delete();
+				}
+			}
+			throw $exception;
+		} finally {
+			$this->writing = null;
 		}
+	}
+
+	private static function complete_row( Fulfillment $row, $snapshot, $items, $status ) {
+		return self::matches( $row, $snapshot ) && $row->get_items() === $items && $status === $row->get_status() && $row->is_locked();
 	}
 
 	private static function snapshot( WC_Order $order ) {
@@ -204,6 +257,10 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 	}
 
 	private static function fingerprint( $snapshot ) {
+		// The Internal tracking hook can materialize the UUID just after create.
+		// The first waybill keeps the same fingerprint through that alias transition.
+		$snapshot['id'] = $snapshot['legacy'] ?: $snapshot['id'];
+		unset( $snapshot['legacy'] );
 		return hash( 'sha256', wp_json_encode( $snapshot ) );
 	}
 
@@ -231,7 +288,7 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 			&& in_array( $raw['response']['order']['status'] ?? null, [ -1, '-1' ], true );
 	}
 
-	private function can_remove( WC_Order $order, Fulfillment $row, $snapshot ) {
+	private function can_remove( WC_Order $order, Fulfillment $row, $snapshot, $fallback ) {
 		$owner = (string) $row->get_meta( self::OWNER_KEY, true );
 		$label = $row->get_tracking_number();
 		if ( '' === $owner || ! $label || 'ghtk' !== $row->get_shipment_provider() ) {
@@ -239,8 +296,10 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 		}
 
 		$proof = $order->get_meta( self::proof_key( $owner, $label ), true );
-		if ( ! is_array( $proof ) || ! wp_is_uuid( $proof[0] ?? '', 4 ) || ! is_string( $proof[1] ?? null )
-			|| ! hash_equals( self::sign_cancellation( $order->get_id(), $owner, $label, $proof[0] ), $proof[1] ) ) {
+		if ( ! self::valid_proof( $order->get_id(), $owner, $label, $proof ) ) {
+			$proof = $fallback[ $owner ] ?? [];
+		}
+		if ( ! self::valid_proof( $order->get_id(), $owner, $label, $proof ) ) {
 			return false;
 		}
 
@@ -251,6 +310,20 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 			return self::confirmed_closed( $snapshot );
 		}
 		return wp_is_uuid( $snapshot['id'], 4 );
+	}
+
+	private static function cancellation_signatures( $order_id, $snapshot ) {
+		$owners = array_filter( [ $snapshot['id'], $snapshot['legacy'] ] );
+		$proof = [];
+		foreach ( $owners as $owner ) {
+			$proof[ $owner ] = [ $snapshot['id'], self::sign_cancellation( $order_id, $owner, $snapshot['label'], $snapshot['id'] ) ];
+		}
+		return $proof;
+	}
+
+	private static function valid_proof( $order_id, $owner, $label, $proof ) {
+		return is_array( $proof ) && wp_is_uuid( $proof[0] ?? '', 4 ) && is_string( $proof[1] ?? null )
+			&& hash_equals( self::sign_cancellation( $order_id, $owner, $label, $proof[0] ), $proof[1] );
 	}
 
 	private static function matches( Fulfillment $row, $snapshot ) {
@@ -265,6 +338,14 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 
 	private static function sign_cancellation( $order_id, $owner, $label, $shipment_id ) {
 		return hash_hmac( 'sha256', wp_json_encode( [ self::PROOF_PREFIX, get_current_blog_id(), $order_id, $owner, $label, $shipment_id ] ), wp_salt( 'auth' ) );
+	}
+
+	private static function allocation_key( $label ) {
+		return self::ALLOCATION_PREFIX . hash( 'sha256', $label );
+	}
+
+	private static function sign_allocation( $order_id, $label, $items ) {
+		return hash_hmac( 'sha256', wp_json_encode( [ self::ALLOCATION_PREFIX, get_current_blog_id(), $order_id, $label, $items ] ), wp_salt( 'auth' ) );
 	}
 
 	private static function physical_items( WC_Order $order ) {
@@ -336,7 +417,12 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 	}
 
 	private static function rows( $order_id ) {
-		return WC_Data_Store::load( 'order-fulfillment' )->read_fulfillments( WC_Order::class, (string) $order_id );
+		global $wpdb;
+		$rows = WC_Data_Store::load( 'order-fulfillment' )->read_fulfillments( WC_Order::class, (string) $order_id );
+		if ( $wpdb->last_error ) {
+			throw new RuntimeException( 'Unable to read WooCommerce fulfillments.' );
+		}
+		return $rows;
 	}
 
 	private static function lock_name( $order_id ) {

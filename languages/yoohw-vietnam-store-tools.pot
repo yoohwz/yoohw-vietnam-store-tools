@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-24T05:21:09+00:00\n"
+"POT-Creation-Date: 2026-12-24T05:26:38+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: yoohw-vietnam-store-tools\n"
@@ -701,7 +701,7 @@ msgid "QR code"
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-bacs-vietqr.php:442
-#: includes/class-vietnam-commerce-kit-shipping.php:2219
+#: includes/class-vietnam-commerce-kit-shipping.php:2223
 msgid "Copied"
 msgstr ""
 
@@ -809,9 +809,9 @@ msgstr ""
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:696
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:782
 #: includes/class-vietnam-commerce-kit-shipment-tracking.php:580
-#: includes/class-vietnam-commerce-kit-shipping.php:710
-#: includes/class-vietnam-commerce-kit-shipping.php:777
-#: includes/class-vietnam-commerce-kit-shipping.php:847
+#: includes/class-vietnam-commerce-kit-shipping.php:714
+#: includes/class-vietnam-commerce-kit-shipping.php:781
+#: includes/class-vietnam-commerce-kit-shipping.php:851
 msgid "Security check failed. Please reload the page and try again."
 msgstr ""
 
@@ -945,11 +945,11 @@ msgstr ""
 #: includes/class-vietnam-commerce-kit-shipment-tracking.php:363
 #: includes/class-vietnam-commerce-kit-shipment-tracking.php:586
 #: includes/class-vietnam-commerce-kit-shipping.php:258
-#: includes/class-vietnam-commerce-kit-shipping.php:445
-#: includes/class-vietnam-commerce-kit-shipping.php:478
-#: includes/class-vietnam-commerce-kit-shipping.php:716
-#: includes/class-vietnam-commerce-kit-shipping.php:783
-#: includes/class-vietnam-commerce-kit-shipping.php:853
+#: includes/class-vietnam-commerce-kit-shipping.php:449
+#: includes/class-vietnam-commerce-kit-shipping.php:482
+#: includes/class-vietnam-commerce-kit-shipping.php:720
+#: includes/class-vietnam-commerce-kit-shipping.php:787
+#: includes/class-vietnam-commerce-kit-shipping.php:857
 msgid "Could not load order."
 msgstr ""
 
@@ -1158,7 +1158,7 @@ msgid "Send invoice email to customer"
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:597
-#: includes/class-vietnam-commerce-kit-shipping.php:1473
+#: includes/class-vietnam-commerce-kit-shipping.php:1477
 msgid "Email settings"
 msgstr ""
 
@@ -1191,7 +1191,7 @@ msgid "File unavailable"
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:796
-#: includes/class-vietnam-commerce-kit-shipping.php:1476
+#: includes/class-vietnam-commerce-kit-shipping.php:1480
 msgid "The customer billing email is missing."
 msgstr ""
 
@@ -1350,13 +1350,13 @@ msgstr ""
 msgid "The invoice edit lock expired. Reload and retry."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:173
-#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:289
-#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:308
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:208
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:370
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:389
 msgid "Manage this fulfillment through VST GHTK."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:302
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:383
 msgid "Another fulfillment update is in progress. Try again."
 msgstr ""
 
@@ -1419,8 +1419,8 @@ msgstr ""
 #: includes/class-vietnam-commerce-kit-shipment-tracking.php:951
 #: includes/class-vietnam-commerce-kit-shipment-tracking.php:972
 #: includes/class-vietnam-commerce-kit-shipping.php:70
-#: includes/class-vietnam-commerce-kit-shipping.php:1030
-#: includes/class-vietnam-commerce-kit-shipping.php:1463
+#: includes/class-vietnam-commerce-kit-shipping.php:1034
+#: includes/class-vietnam-commerce-kit-shipping.php:1467
 #: templates/emails/customer-shipping-tracking.php:70
 #: templates/emails/plain/customer-shipping-tracking.php:43
 msgid "Tracking code"
@@ -1987,7 +1987,7 @@ msgid "Please enter a valid Vietnamese phone number."
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipment-identity.php:66
-#: includes/class-vietnam-commerce-kit-shipping.php:437
+#: includes/class-vietnam-commerce-kit-shipping.php:441
 msgid "GHTK has not confirmed cancellation. Sync the shipment to check again."
 msgstr ""
 
@@ -1998,15 +1998,15 @@ msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipment-identity.php:184
 #: includes/class-vietnam-commerce-kit-shipment-tracking.php:378
-#: includes/class-vietnam-commerce-kit-shipping.php:389
-#: includes/class-vietnam-commerce-kit-shipping.php:395
-#: includes/class-vietnam-commerce-kit-shipping.php:410
-#: includes/class-vietnam-commerce-kit-shipping.php:483
-#: includes/class-vietnam-commerce-kit-shipping.php:878
-#: includes/class-vietnam-commerce-kit-shipping.php:934
-#: includes/class-vietnam-commerce-kit-shipping.php:973
-#: includes/class-vietnam-commerce-kit-shipping.php:984
-#: includes/class-vietnam-commerce-kit-shipping.php:992
+#: includes/class-vietnam-commerce-kit-shipping.php:393
+#: includes/class-vietnam-commerce-kit-shipping.php:399
+#: includes/class-vietnam-commerce-kit-shipping.php:414
+#: includes/class-vietnam-commerce-kit-shipping.php:487
+#: includes/class-vietnam-commerce-kit-shipping.php:882
+#: includes/class-vietnam-commerce-kit-shipping.php:938
+#: includes/class-vietnam-commerce-kit-shipping.php:977
+#: includes/class-vietnam-commerce-kit-shipping.php:988
+#: includes/class-vietnam-commerce-kit-shipping.php:996
 msgid "Shipment is no longer current."
 msgstr ""
 
@@ -2123,11 +2123,11 @@ msgid "The timeline event could not be deleted."
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipment-tracking.php:574
-#: includes/class-vietnam-commerce-kit-shipping.php:704
-#: includes/class-vietnam-commerce-kit-shipping.php:771
-#: includes/class-vietnam-commerce-kit-shipping.php:841
-#: includes/class-vietnam-commerce-kit-shipping.php:856
-#: includes/class-vietnam-commerce-kit-shipping.php:881
+#: includes/class-vietnam-commerce-kit-shipping.php:708
+#: includes/class-vietnam-commerce-kit-shipping.php:775
+#: includes/class-vietnam-commerce-kit-shipping.php:845
+#: includes/class-vietnam-commerce-kit-shipping.php:860
+#: includes/class-vietnam-commerce-kit-shipping.php:885
 msgid "You do not have permission to manage shipments."
 msgstr ""
 
@@ -2227,7 +2227,7 @@ msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipping-rules-method.php:49
 #: includes/class-vietnam-commerce-kit-shipping-rules-method.php:106
-#: includes/class-vietnam-commerce-kit-shipping.php:565
+#: includes/class-vietnam-commerce-kit-shipping.php:569
 msgid "Vietnam shipping"
 msgstr ""
 
@@ -2369,7 +2369,7 @@ msgid "Products without a shipping class"
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipping-rules.php:119
-#: includes/class-vietnam-commerce-kit-shipping.php:1053
+#: includes/class-vietnam-commerce-kit-shipping.php:1057
 msgid "Shipping fee"
 msgstr ""
 
@@ -2422,19 +2422,19 @@ msgid "New shipping rule"
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipping.php:68
-#: includes/class-vietnam-commerce-kit-shipping.php:1026
-#: includes/class-vietnam-commerce-kit-shipping.php:1455
-#: includes/class-vietnam-commerce-kit-shipping.php:1661
+#: includes/class-vietnam-commerce-kit-shipping.php:1030
+#: includes/class-vietnam-commerce-kit-shipping.php:1459
+#: includes/class-vietnam-commerce-kit-shipping.php:1665
 msgid "Provider"
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipping.php:69
-#: includes/class-vietnam-commerce-kit-shipping.php:1045
+#: includes/class-vietnam-commerce-kit-shipping.php:1049
 msgid "Service"
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipping.php:71
-#: includes/class-vietnam-commerce-kit-shipping.php:1034
+#: includes/class-vietnam-commerce-kit-shipping.php:1038
 msgid "Status"
 msgstr ""
 
@@ -2443,138 +2443,138 @@ msgid "Shipping information"
 msgstr ""
 
 #: includes/class-vietnam-commerce-kit-shipping.php:264
-#: includes/class-vietnam-commerce-kit-shipping.php:724
-#: includes/class-vietnam-commerce-kit-shipping.php:794
-#: includes/class-vietnam-commerce-kit-shipping.php:868
+#: includes/class-vietnam-commerce-kit-shipping.php:728
+#: includes/class-vietnam-commerce-kit-shipping.php:798
+#: includes/class-vietnam-commerce-kit-shipping.php:872
 msgid "Shipping provider is not available."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:650
+#: includes/class-vietnam-commerce-kit-shipping.php:654
 msgid "Shipment created."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:654
+#: includes/class-vietnam-commerce-kit-shipping.php:658
 msgid "Shipment synced."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:658
-#: includes/class-vietnam-commerce-kit-shipping.php:918
+#: includes/class-vietnam-commerce-kit-shipping.php:662
+#: includes/class-vietnam-commerce-kit-shipping.php:922
 msgid "Shipment cancelled."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:666
+#: includes/class-vietnam-commerce-kit-shipping.php:670
 msgid "Manual shipment details saved."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:670
+#: includes/class-vietnam-commerce-kit-shipping.php:674
 msgid "Manual shipment details saved and tracking email sent to the customer."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:674
+#: includes/class-vietnam-commerce-kit-shipping.php:678
 msgid "Manual shipment details saved, but the tracking email could not be sent."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:728
-#: includes/class-vietnam-commerce-kit-shipping.php:872
+#: includes/class-vietnam-commerce-kit-shipping.php:732
+#: includes/class-vietnam-commerce-kit-shipping.php:876
 msgid "This provider does not support this action."
 msgstr ""
 
 #. translators: %s: error message.
-#: includes/class-vietnam-commerce-kit-shipping.php:747
-#: includes/class-vietnam-commerce-kit-shipping.php:898
+#: includes/class-vietnam-commerce-kit-shipping.php:751
+#: includes/class-vietnam-commerce-kit-shipping.php:902
 #, php-format
 msgid "Shipping action failed: %s"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:755
-#: includes/class-vietnam-commerce-kit-shipping.php:1967
+#: includes/class-vietnam-commerce-kit-shipping.php:759
+#: includes/class-vietnam-commerce-kit-shipping.php:1971
 msgid "Shipping provider returned an invalid response."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:798
+#: includes/class-vietnam-commerce-kit-shipping.php:802
 msgid "Tracking code is required."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:948
+#: includes/class-vietnam-commerce-kit-shipping.php:952
 msgid "GHTK accepted the cancellation request. Confirmation is pending."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1049
+#: includes/class-vietnam-commerce-kit-shipping.php:1053
 msgid "Label ID"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1057
+#: includes/class-vietnam-commerce-kit-shipping.php:1061
 #: includes/emails/class-vietnam-commerce-kit-customer-shipping-tracking-email.php:209
 msgid "COD amount"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1061
+#: includes/class-vietnam-commerce-kit-shipping.php:1065
 msgid "Last synced"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1078
+#: includes/class-vietnam-commerce-kit-shipping.php:1082
 msgid "No shipment data has been saved for this order."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1128
+#: includes/class-vietnam-commerce-kit-shipping.php:1132
 msgid "Sync shipment"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1140
+#: includes/class-vietnam-commerce-kit-shipping.php:1144
 msgid "Print label"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1152
+#: includes/class-vietnam-commerce-kit-shipping.php:1156
 msgid "Cancel shipment"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1423
+#: includes/class-vietnam-commerce-kit-shipping.php:1427
 msgid "The saved shipment provider is not available."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1444
+#: includes/class-vietnam-commerce-kit-shipping.php:1448
 msgid "Save tracking code"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1445
 #: includes/class-vietnam-commerce-kit-shipping.php:1449
+#: includes/class-vietnam-commerce-kit-shipping.php:1453
 msgid "Update tracking code"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1465
+#: includes/class-vietnam-commerce-kit-shipping.php:1469
 msgid "Tracking URL"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1467
+#: includes/class-vietnam-commerce-kit-shipping.php:1471
 msgid "Leave blank to create the link from the carrier tracking URL template."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1467
+#: includes/class-vietnam-commerce-kit-shipping.php:1471
 msgid "Tracking settings"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1471
+#: includes/class-vietnam-commerce-kit-shipping.php:1475
 msgid "Email tracking details to the customer"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1528
+#: includes/class-vietnam-commerce-kit-shipping.php:1532
 msgid "Other carrier"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1657
-#: includes/class-vietnam-commerce-kit-shipping.php:1670
+#: includes/class-vietnam-commerce-kit-shipping.php:1661
+#: includes/class-vietnam-commerce-kit-shipping.php:1674
 msgid "Create shipment"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:2124
+#: includes/class-vietnam-commerce-kit-shipping.php:2128
 msgid "Enter a valid HTTP or HTTPS tracking URL, or leave it blank to use the carrier template."
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:2192
+#: includes/class-vietnam-commerce-kit-shipping.php:2196
 msgid "Manually entered"
 msgstr ""
 
-#: includes/class-vietnam-commerce-kit-shipping.php:2219
+#: includes/class-vietnam-commerce-kit-shipping.php:2223
 msgid "Copy tracking code"
 msgstr ""
 

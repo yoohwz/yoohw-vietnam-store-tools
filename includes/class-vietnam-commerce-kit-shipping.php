@@ -357,10 +357,14 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 				Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments::record_cancellation( $order, $closed_ghtk_id, $data['tracking_code'] );
 			}
 		}
+		if ( 'ghtk' === $provider['id'] && isset( $data['raw_response']['request']['order']['id'] )
+			&& class_exists( 'Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments' ) ) {
+			Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments::record_created_allocation( $order );
+		}
 
 		$order->save();
 		if ( 'ghtk' === $provider['id'] && class_exists( 'Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments' ) ) {
-			Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments::queue_saved_shipment( $order );
+			Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments::queue_saved_shipment( $order, '' !== $closed_ghtk_id );
 		}
 
 		return true;
