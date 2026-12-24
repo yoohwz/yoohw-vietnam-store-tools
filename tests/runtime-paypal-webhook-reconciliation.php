@@ -111,7 +111,7 @@ try {
 	}
 
 	$early_refund = $args[0] ?? '';
-	if ( in_array( $early_refund, array( 'full-first', 'partial-first' ), true ) ) {
+	if ( in_array( $early_refund, array( 'full-first', 'partial-first', 'capture-after-dashboard' ), true ) ) {
 		$full       = 'full-first' === $early_refund;
 		$refund     = array(
 			'id'        => 'VST-REFUND-BEFORE-CAPTURE-WEBHOOK',
@@ -121,7 +121,23 @@ try {
 		);
 		$remote['purchase_units'][0]['payments']['captures'][0]['status'] = $full ? 'REFUNDED' : 'PARTIALLY_REFUNDED';
 		$remote['purchase_units'][0]['payments']['refunds'] = array( $refund );
+		if ( ! $full ) {
+			$failed           = $refund;
+			$failed['status'] = 'FAILED';
+			$failed['id']     = 'PREVIOUSLY-FAILED';
+			$remote['purchase_units'][0]['payments']['refunds'][] = $failed;
+		}
 		update_option( $option, $remote, false );
+		if ( 'capture-after-dashboard' === $early_refund ) {
+			unset( $refund['custom_id'] );
+			$refund['links'] = array( array( 'rel' => 'up', 'href' => 'https://api-m.sandbox.paypal.com/v2/payments/captures/' . $capture_id ) );
+			vst_assert_same( false, $handlers[0]->responsible_for_request( $request( 'PAYMENT.CAPTURE.REFUNDED', $refund ) ), 'Refund cannot resolve its order before the local capture ID exists' );
+			vst_assert_same( 200, $deliver( 'PAYMENT.CAPTURE.COMPLETED', $capture )->get_status(), 'Delayed capture reconciles an already refunded PayPal order' );
+			vst_assert_true( $reload()->is_paid(), 'Remaining paid amount is recognized despite a previous failed refund' );
+			vst_assert_same( '25000.00', wc_format_decimal( $reload()->get_total_refunded(), 2 ), 'Authenticated readback recovers the unbound completed Dashboard refund' );
+			vst_finish_contract_suite( 'VST-104 late capture after unbound refund event' );
+			return;
+		}
 		if ( $full ) {
 			$interrupt = static function ( WC_Order_Refund $record ) use ( $wc_id ) {
 				if ( $wc_id === $record->get_parent_id() ) {

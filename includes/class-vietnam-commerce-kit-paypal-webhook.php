@@ -158,14 +158,34 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		if ( $order->get_date_paid() || $order->is_paid() ) {
 			return;
 		}
-		if ( $order->has_status( 'refunded' ) && $capture->status()->is( 'REFUNDED' )
-			&& $this->all_refunds_reconciled( $order, $payment->refunds() ) ) {
+		if ( $capture->status()->is( 'COMPLETED' ) ) {
+			$this->complete_payment( $order, $capture->id() );
 			return;
 		}
-		if ( ! $capture->status()->is( 'COMPLETED' ) ) {
+		if ( ! ( $capture->status()->is( 'PARTIALLY_REFUNDED' ) || $capture->status()->is( 'REFUNDED' ) ) ) {
 			throw new UnexpectedValueException( 'Converted payment cannot be completed.' );
 		}
-		$this->complete_payment( $order, $capture->id() );
+		// A Dashboard webhook may lack a Woo order hint before the capture was saved.
+		// The signed capture event plus authenticated single-capture readback binds its refunds.
+		$refunds = $payment->refunds();
+		foreach ( $refunds as $refund ) {
+			if ( $refund->status()->is( 'COMPLETED' ) ) {
+				$this->reconcile_refund(
+					$order,
+					$snapshot,
+					array( 'id' => $refund->id(), 'amount' => $refund->amount()->to_array() ),
+					$capture,
+					$refunds
+				);
+				$order->get_data_store()->read( $order );
+			}
+		}
+		if ( ! $this->all_refunds_reconciled( $order, $refunds ) ) {
+			throw new RuntimeException( 'PayPal refunded capture is not yet reconciled.' );
+		}
+		if ( $capture->status()->is( 'PARTIALLY_REFUNDED' ) ) {
+			$this->complete_payment( $order, $capture->id() );
+		}
 	}
 
 	private function complete_payment( WC_Order $order, string $capture_id ): void {
@@ -255,13 +275,18 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 			return false;
 		}
 		$recorded = array_column( $history, 'usd_cents', 'refund_id' );
+		$completed = 0;
 		foreach ( $provider_refunds as $refund ) {
+			if ( $refund->status()->is( 'FAILED' ) || $refund->status()->is( 'CANCELLED' ) ) {
+				continue;
+			}
+			++$completed;
 			if ( ! $refund->status()->is( 'COMPLETED' ) || 'USD' !== $refund->amount()->currency_code()
 				|| ( $recorded[ $refund->id() ] ?? null ) !== (int) str_replace( '.', '', $refund->amount()->value_str() ) ) {
 				return false;
 			}
 		}
-		return count( $provider_refunds ) === count( $recorded );
+		return $completed > 0 && $completed === count( $recorded );
 	}
 
 	private function verify_local_total( WC_Order $order, int $expected_vnd ): void {
