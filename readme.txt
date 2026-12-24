@@ -7,7 +7,7 @@ Requires PHP: 7.4
 Requires Plugins: woocommerce
 WC requires at least: 8.9
 WC tested up to: 11.1
-Stable tag: 1.2.2
+Stable tag: 1.2.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -164,7 +164,7 @@ Yes. The plugin is HPOS-compatible and includes Vietnamese translations for the 
 
 == Changelog ==
 
-= 1.2.3 (In development) =
+= 1.2.3 (December 24, 2026) =
 
 * Compatibility: Updated the integration contract for WooCommerce PayPal Payments 4.2.3. WooCommerce orders stay in VND and each PayPal payment uses its locked USD rate.
 * Fix: Reconcile completed PayPal captures and refunds initiated in PayPal using signed webhooks and authenticated readback.

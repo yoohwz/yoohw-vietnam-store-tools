@@ -1,6 +1,6 @@
 === Vietnam Store Toolkit for WooCommerce - Nhật ký thay đổi tiếng Việt ===
 
-= 1.2.3 (Đang phát triển) =
+= 1.2.3 (24/12/2026) =
 
 * Tương thích: Cập nhật tích hợp với WooCommerce PayPal Payments 4.2.3. Đơn WooCommerce giữ nguyên VND và mỗi giao dịch PayPal dùng tỷ giá USD đã khóa.
 * Sửa lỗi: Đối soát giao dịch thu tiền đã hoàn tất và khoản hoàn tiền khởi tạo từ PayPal bằng webhook có chữ ký và dữ liệu xác thực từ API PayPal.
