@@ -61,7 +61,9 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Tracking {
 	}
 
 	public function add_fulfillment_providers( $providers ) {
-		if ( ! self::is_fulfillments_pilot_enabled() || ! is_array( $providers ) || ! class_exists( CustomShippingProvider::class ) ) {
+		$pilot = self::is_fulfillments_pilot_enabled();
+		$ghtk = class_exists( 'Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments' ) && Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments::is_enabled();
+		if ( ( ! $pilot && ! $ghtk ) || ! is_array( $providers ) || ! class_exists( CustomShippingProvider::class ) ) {
 			return $providers;
 		}
 
@@ -73,7 +75,7 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Tracking {
 		}
 
 		foreach ( Yoohw_Vietnam_Store_Tools_Shipping::get_manual_shipping_providers() as $id => $provider ) {
-			if ( 'other' === $id || isset( $registered_keys[ $id ] ) ) {
+			if ( 'other' === $id || isset( $registered_keys[ $id ] ) || ( ! $pilot && 'ghtk' !== $id ) ) {
 				continue;
 			}
 

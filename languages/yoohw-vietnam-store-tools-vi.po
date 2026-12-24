@@ -4,7 +4,7 @@ msgstr ""
 "Project-Id-Version: Vietnam Store Toolkit for WooCommerce 1.2.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/yoohw-vietnam-"
 "store-tools\n"
-"POT-Creation-Date: 2026-12-24T04:35:10+00:00\n"
+"POT-Creation-Date: 2026-12-24T05:28:44+00:00\n"
 "PO-Revision-Date: 2026-08-24 00:00:00+0000\n"
 "Last-Translator: YoOhw Studio <support@yoohw.com>\n"
 "Language-Team: Vietnamese\n"
@@ -835,7 +835,7 @@ msgid "QR code"
 msgstr "Mã QR"
 
 #: includes/class-vietnam-commerce-kit-bacs-vietqr.php:442
-#: includes/class-vietnam-commerce-kit-shipping.php:2213
+#: includes/class-vietnam-commerce-kit-shipping.php:2223
 msgid "Copied"
 msgstr "Đã sao chép"
 
@@ -974,10 +974,10 @@ msgstr "Không phát hiện dữ liệu cũ có thể chuyển đổi."
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:615
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:696
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:782
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:578
-#: includes/class-vietnam-commerce-kit-shipping.php:704
-#: includes/class-vietnam-commerce-kit-shipping.php:771
-#: includes/class-vietnam-commerce-kit-shipping.php:841
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:580
+#: includes/class-vietnam-commerce-kit-shipping.php:714
+#: includes/class-vietnam-commerce-kit-shipping.php:781
+#: includes/class-vietnam-commerce-kit-shipping.php:851
 msgid "Security check failed. Please reload the page and try again."
 msgstr "Kiểm tra bảo mật thất bại. Vui lòng tải lại trang và thử lại."
 
@@ -1150,14 +1150,14 @@ msgstr "Đã thay thế"
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:227
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:317
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:1338
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:361
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:584
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:363
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:586
 #: includes/class-vietnam-commerce-kit-shipping.php:258
-#: includes/class-vietnam-commerce-kit-shipping.php:439
-#: includes/class-vietnam-commerce-kit-shipping.php:472
-#: includes/class-vietnam-commerce-kit-shipping.php:710
-#: includes/class-vietnam-commerce-kit-shipping.php:777
-#: includes/class-vietnam-commerce-kit-shipping.php:847
+#: includes/class-vietnam-commerce-kit-shipping.php:449
+#: includes/class-vietnam-commerce-kit-shipping.php:482
+#: includes/class-vietnam-commerce-kit-shipping.php:720
+#: includes/class-vietnam-commerce-kit-shipping.php:787
+#: includes/class-vietnam-commerce-kit-shipping.php:857
 msgid "Could not load order."
 msgstr "Không thể tải đơn hàng."
 
@@ -1379,7 +1379,7 @@ msgid "Send invoice email to customer"
 msgstr "Gửi email hóa đơn cho khách hàng"
 
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:597
-#: includes/class-vietnam-commerce-kit-shipping.php:1467
+#: includes/class-vietnam-commerce-kit-shipping.php:1477
 msgid "Email settings"
 msgstr "Cài đặt email"
 
@@ -1412,7 +1412,7 @@ msgid "File unavailable"
 msgstr "Không có tệp"
 
 #: includes/class-vietnam-commerce-kit-electronic-invoice.php:796
-#: includes/class-vietnam-commerce-kit-shipping.php:1470
+#: includes/class-vietnam-commerce-kit-shipping.php:1480
 msgid "The customer billing email is missing."
 msgstr "Đơn hàng chưa có email thanh toán của khách hàng."
 
@@ -1595,6 +1595,16 @@ msgstr "Hóa đơn đã thay đổi từ khi trang được tải. Hãy tải l�
 msgid "The invoice edit lock expired. Reload and retry."
 msgstr "Khóa chỉnh sửa hóa đơn đã hết hạn. Hãy tải lại và thử lại."
 
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:226
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:395
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:414
+msgid "Manage this fulfillment through VST GHTK."
+msgstr "Quản lý kiện hàng này qua GHTK trong VST."
+
+#: includes/class-vietnam-commerce-kit-ghtk-fulfillments.php:408
+msgid "Another fulfillment update is in progress. Try again."
+msgstr "Kiện hàng đang được cập nhật. Vui lòng thử lại."
+
 #: includes/class-vietnam-commerce-kit-legacy-plugin-guard.php:69
 msgid ""
 "Vietnam Store Toolkit for WooCommerce detected active plugins from Le Van "
@@ -1670,11 +1680,11 @@ msgstr "Thanh toán"
 #: includes/class-vietnam-commerce-kit-order-management.php:370
 #: includes/class-vietnam-commerce-kit-order-management.php:430
 #: includes/class-vietnam-commerce-kit-order-management.php:786
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:949
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:970
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:951
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:972
 #: includes/class-vietnam-commerce-kit-shipping.php:70
-#: includes/class-vietnam-commerce-kit-shipping.php:1024
-#: includes/class-vietnam-commerce-kit-shipping.php:1457
+#: includes/class-vietnam-commerce-kit-shipping.php:1034
+#: includes/class-vietnam-commerce-kit-shipping.php:1467
 #: templates/emails/customer-shipping-tracking.php:70
 #: templates/emails/plain/customer-shipping-tracking.php:43
 msgid "Tracking code"
@@ -1854,14 +1864,14 @@ msgstr "Đã cập nhật hàng loạt trạng thái bàn giao thành %s."
 
 #: includes/class-vietnam-commerce-kit-order-management.php:778
 #: includes/class-vietnam-commerce-kit-order-management.php:818
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:767
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:945
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:769
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:947
 msgid "Order number"
 msgstr "Mã đơn hàng"
 
 #: includes/class-vietnam-commerce-kit-order-management.php:779
 #: includes/class-vietnam-commerce-kit-order-management.php:819
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:946
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:948
 msgid "Order date"
 msgstr "Ngày đặt hàng"
 
@@ -1875,7 +1885,7 @@ msgid "Shipping address"
 msgstr "Địa chỉ giao hàng"
 
 #: includes/class-vietnam-commerce-kit-order-management.php:787
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:953
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:955
 msgid "Shipping status"
 msgstr "Trạng thái vận chuyển"
 
@@ -1921,7 +1931,7 @@ msgid "Billing phone"
 msgstr "Số điện thoại thanh toán"
 
 #: includes/class-vietnam-commerce-kit-order-management.php:835
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:947
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:949
 msgid "Order status"
 msgstr "Trạng thái đơn hàng"
 
@@ -2324,7 +2334,7 @@ msgid "Please enter a valid Vietnamese phone number."
 msgstr "Vui lòng nhập số điện thoại Việt Nam hợp lệ."
 
 #: includes/class-vietnam-commerce-kit-shipment-identity.php:66
-#: includes/class-vietnam-commerce-kit-shipping.php:431
+#: includes/class-vietnam-commerce-kit-shipping.php:441
 msgid "GHTK has not confirmed cancellation. Sync the shipment to check again."
 msgstr "GHTK chưa xác nhận hủy vận đơn. Hãy đồng bộ vận đơn để kiểm tra lại."
 
@@ -2333,26 +2343,26 @@ msgstr "GHTK chưa xác nhận hủy vận đơn. Hãy đồng bộ vận đơn 
 msgid "Cancelled"
 msgstr "Đã hủy"
 
-#: includes/class-vietnam-commerce-kit-shipment-identity.php:181
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:376
-#: includes/class-vietnam-commerce-kit-shipping.php:383
-#: includes/class-vietnam-commerce-kit-shipping.php:389
-#: includes/class-vietnam-commerce-kit-shipping.php:404
-#: includes/class-vietnam-commerce-kit-shipping.php:477
-#: includes/class-vietnam-commerce-kit-shipping.php:872
-#: includes/class-vietnam-commerce-kit-shipping.php:928
-#: includes/class-vietnam-commerce-kit-shipping.php:967
-#: includes/class-vietnam-commerce-kit-shipping.php:978
-#: includes/class-vietnam-commerce-kit-shipping.php:986
+#: includes/class-vietnam-commerce-kit-shipment-identity.php:184
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:378
+#: includes/class-vietnam-commerce-kit-shipping.php:393
+#: includes/class-vietnam-commerce-kit-shipping.php:399
+#: includes/class-vietnam-commerce-kit-shipping.php:414
+#: includes/class-vietnam-commerce-kit-shipping.php:487
+#: includes/class-vietnam-commerce-kit-shipping.php:882
+#: includes/class-vietnam-commerce-kit-shipping.php:938
+#: includes/class-vietnam-commerce-kit-shipping.php:977
+#: includes/class-vietnam-commerce-kit-shipping.php:988
+#: includes/class-vietnam-commerce-kit-shipping.php:996
 msgid "Shipment is no longer current."
 msgstr "Đơn vận chuyển này không còn hiệu lực."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:91
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:103
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:93
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:105
 msgid "Vietnam shipment tracking"
 msgstr "Theo dõi vận chuyển"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:104
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:106
 msgid ""
 "Create tracking links and a customer-facing tracking timeline without "
 "connecting to a carrier API."
@@ -2360,12 +2370,12 @@ msgstr ""
 "Tạo liên kết theo dõi và hành trình vận chuyển hiển thị cho khách hàng mà "
 "không cần kết nối API hãng vận chuyển."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:109
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:111
 #: includes/class-vietnam-commerce-kit-store-health.php:63
 msgid "Public order lookup"
 msgstr "Tra cứu đơn hàng công khai"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:110
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:112
 msgid ""
 "Allow the order tracking block and shortcode to look up an order using its "
 "order number and the billing email or phone number."
@@ -2373,11 +2383,11 @@ msgstr ""
 "Cho phép block và shortcode tra cứu đơn hàng bằng mã đơn cùng email hoặc số "
 "điện thoại thanh toán."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:117
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:119
 msgid "Tracking URL overrides"
 msgstr "Ghi đè URL theo dõi"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:118
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:120
 msgid ""
 "Optional. Enter one carrier per line using carrier_id|URL. Use "
 "{tracking_code} where the tracking code should appear."
@@ -2385,11 +2395,11 @@ msgstr ""
 "Không bắt buộc. Nhập mỗi hãng trên một dòng theo định dạng carrier_id|URL. "
 "Dùng {tracking_code} tại vị trí mã vận đơn."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:127
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:129
 msgid "Custom carriers"
 msgstr "Hãng vận chuyển tùy chỉnh"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:128
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:130
 msgid ""
 "Enter one carrier per line using carrier_id|Carrier name|Tracking URL "
 "template. The URL must be HTTP or HTTPS and include {tracking_code}."
@@ -2397,115 +2407,115 @@ msgstr ""
 "Nhập mỗi hãng trên một dòng theo định dạng carrier_id|Tên hãng|Mẫu URL theo "
 "dõi. URL phải dùng HTTP hoặc HTTPS và chứa {tracking_code}."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:305
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:307
 msgid "Shipment prepared"
 msgstr "Đã chuẩn bị hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:306
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:308
 msgid "Picked up by carrier"
 msgstr "Đơn vị vận chuyển đã lấy hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:307
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:309
 msgid "In transit"
 msgstr "Đang vận chuyển"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:308
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:310
 msgid "Out for delivery"
 msgstr "Đang giao hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:309
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:311
 msgid "Delivered"
 msgstr "Đã giao hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:310
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:312
 msgid "Delivery failed"
 msgstr "Giao hàng thất bại"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:311
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:313
 msgid "Returned to sender"
 msgstr "Đã hoàn về người gửi"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:365
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:367
 msgid "Select a valid shipment status."
 msgstr "Hãy chọn trạng thái vận chuyển hợp lệ."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:382
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:384
 msgid "Enter a valid shipment event date."
 msgstr "Hãy nhập ngày sự kiện vận chuyển hợp lệ."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:503
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:505
 msgid "Manual tracking timeline"
 msgstr "Hành trình vận chuyển thủ công"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:510
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:512
 msgid "Delete timeline event"
 msgstr "Xóa sự kiện hành trình"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:510
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:512
 msgid "Delete"
 msgstr "Xóa"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:519
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:521
 msgid "No manual tracking events have been added."
 msgstr "Chưa có sự kiện vận chuyển thủ công nào."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:523
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:540
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:525
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:542
 msgid "Add timeline event"
 msgstr "Thêm sự kiện vận chuyển"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:528
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:530
 #: includes/emails/class-vietnam-commerce-kit-customer-shipping-tracking-email.php:194
 msgid "Shipment status"
 msgstr "Trạng thái vận chuyển"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:534
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:536
 msgid "Event date and time"
 msgstr "Ngày và giờ sự kiện"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:536
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:538
 msgid "Location"
 msgstr "Địa điểm"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:538
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:540
 msgid "Customer-facing note"
 msgstr "Ghi chú hiển thị cho khách hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:567
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:569
 msgid "The timeline event could not be deleted."
 msgstr "Không thể xóa sự kiện hành trình."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:572
-#: includes/class-vietnam-commerce-kit-shipping.php:698
-#: includes/class-vietnam-commerce-kit-shipping.php:765
-#: includes/class-vietnam-commerce-kit-shipping.php:835
-#: includes/class-vietnam-commerce-kit-shipping.php:850
-#: includes/class-vietnam-commerce-kit-shipping.php:875
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:574
+#: includes/class-vietnam-commerce-kit-shipping.php:708
+#: includes/class-vietnam-commerce-kit-shipping.php:775
+#: includes/class-vietnam-commerce-kit-shipping.php:845
+#: includes/class-vietnam-commerce-kit-shipping.php:860
+#: includes/class-vietnam-commerce-kit-shipping.php:885
 msgid "You do not have permission to manage shipments."
 msgstr "Bạn không có quyền quản lý vận đơn."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:609
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:611
 msgid "Tracking timeline event added."
 msgstr "Đã thêm sự kiện hành trình vận chuyển."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:610
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:612
 msgid "Tracking timeline event deleted."
 msgstr "Đã xóa sự kiện hành trình vận chuyển."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:641
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:643
 msgid "Delete this tracking timeline event?"
 msgstr "Xóa sự kiện hành trình vận chuyển này?"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:671
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:673
 msgid "Shipment journey"
 msgstr "Hành trình vận chuyển"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:706
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:708
 #: blocks/order-tracking/index.js:12
 msgid "Vietnam order tracking"
 msgstr "Tra cứu đơn hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:707
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:709
 #: blocks/order-tracking/index.js:13
 msgid ""
 "Customers enter an order number and their billing email or phone number to "
@@ -2514,19 +2524,19 @@ msgstr ""
 "Khách hàng nhập mã đơn cùng email hoặc số điện thoại thanh toán để xem thông "
 "tin vận chuyển."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:732
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:734
 msgid "Public order lookup is currently disabled."
 msgstr "Chức năng tra cứu đơn hàng công khai hiện đang tắt."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:747
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:749
 msgid "The order could not be verified. Please try again."
 msgstr "Không thể xác minh đơn hàng. Vui lòng thử lại."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:749
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:751
 msgid "Too many order lookup attempts. Please wait and try again."
 msgstr "Có quá nhiều lần tra cứu đơn hàng. Vui lòng đợi rồi thử lại."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:754
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:756
 msgid ""
 "No matching order was found. Check the order number and email or phone "
 "number."
@@ -2534,42 +2544,42 @@ msgstr ""
 "Không tìm thấy đơn hàng phù hợp. Hãy kiểm tra mã đơn và email hoặc số điện "
 "thoại."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:763
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:765
 msgid "Track your order"
 msgstr "Tra cứu đơn hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:764
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:766
 msgid ""
 "Enter the order number and the billing email or phone number used for the "
 "order."
 msgstr ""
 "Nhập mã đơn cùng email hoặc số điện thoại thanh toán đã dùng cho đơn hàng."
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:768
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:770
 msgid "Email or phone number"
 msgstr "Email hoặc số điện thoại"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:770
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:772
 msgid "Website"
 msgstr "Trang web"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:772
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:774
 msgid "Look up order"
 msgstr "Tra cứu đơn hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:948
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:968
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:950
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:970
 #: templates/emails/customer-shipping-tracking.php:65
 #: templates/emails/plain/customer-shipping-tracking.php:40
 msgid "Shipping provider"
 msgstr "Nhà vận chuyển"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:959
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:961
 msgid "Order tracking information"
 msgstr "Thông tin theo dõi đơn hàng"
 
-#: includes/class-vietnam-commerce-kit-shipment-tracking.php:972
 #: includes/class-vietnam-commerce-kit-shipment-tracking.php:974
+#: includes/class-vietnam-commerce-kit-shipment-tracking.php:976
 msgid "Track on carrier website"
 msgstr "Tra cứu trên website đơn vị vận chuyển"
 
@@ -2595,7 +2605,7 @@ msgstr "Hiển thị cho khách hàng trong quá trình thanh toán."
 
 #: includes/class-vietnam-commerce-kit-shipping-rules-method.php:49
 #: includes/class-vietnam-commerce-kit-shipping-rules-method.php:106
-#: includes/class-vietnam-commerce-kit-shipping.php:559
+#: includes/class-vietnam-commerce-kit-shipping.php:569
 msgid "Vietnam shipping"
 msgstr "Vận chuyển"
 
@@ -2749,7 +2759,7 @@ msgid "Products without a shipping class"
 msgstr "Sản phẩm không có mức phân loại vận chuyển"
 
 #: includes/class-vietnam-commerce-kit-shipping-rules.php:119
-#: includes/class-vietnam-commerce-kit-shipping.php:1047
+#: includes/class-vietnam-commerce-kit-shipping.php:1057
 msgid "Shipping fee"
 msgstr "Phí vận chuyển"
 
@@ -2805,19 +2815,19 @@ msgid "New shipping rule"
 msgstr "Quy tắc vận chuyển mới"
 
 #: includes/class-vietnam-commerce-kit-shipping.php:68
-#: includes/class-vietnam-commerce-kit-shipping.php:1020
-#: includes/class-vietnam-commerce-kit-shipping.php:1449
-#: includes/class-vietnam-commerce-kit-shipping.php:1655
+#: includes/class-vietnam-commerce-kit-shipping.php:1030
+#: includes/class-vietnam-commerce-kit-shipping.php:1459
+#: includes/class-vietnam-commerce-kit-shipping.php:1665
 msgid "Provider"
 msgstr "Nhà cung cấp"
 
 #: includes/class-vietnam-commerce-kit-shipping.php:69
-#: includes/class-vietnam-commerce-kit-shipping.php:1039
+#: includes/class-vietnam-commerce-kit-shipping.php:1049
 msgid "Service"
 msgstr "Dịch vụ"
 
 #: includes/class-vietnam-commerce-kit-shipping.php:71
-#: includes/class-vietnam-commerce-kit-shipping.php:1028
+#: includes/class-vietnam-commerce-kit-shipping.php:1038
 msgid "Status"
 msgstr "Trạng thái"
 
@@ -2826,133 +2836,133 @@ msgid "Shipping information"
 msgstr "Thông tin vận chuyển"
 
 #: includes/class-vietnam-commerce-kit-shipping.php:264
-#: includes/class-vietnam-commerce-kit-shipping.php:718
-#: includes/class-vietnam-commerce-kit-shipping.php:788
-#: includes/class-vietnam-commerce-kit-shipping.php:862
+#: includes/class-vietnam-commerce-kit-shipping.php:728
+#: includes/class-vietnam-commerce-kit-shipping.php:798
+#: includes/class-vietnam-commerce-kit-shipping.php:872
 msgid "Shipping provider is not available."
 msgstr "Nhà cung cấp vận chuyển không khả dụng."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:644
+#: includes/class-vietnam-commerce-kit-shipping.php:654
 msgid "Shipment created."
 msgstr "Đã tạo vận đơn."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:648
+#: includes/class-vietnam-commerce-kit-shipping.php:658
 msgid "Shipment synced."
 msgstr "Đã đồng bộ vận đơn."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:652
-#: includes/class-vietnam-commerce-kit-shipping.php:912
+#: includes/class-vietnam-commerce-kit-shipping.php:662
+#: includes/class-vietnam-commerce-kit-shipping.php:922
 msgid "Shipment cancelled."
 msgstr "Đã hủy vận đơn."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:660
+#: includes/class-vietnam-commerce-kit-shipping.php:670
 msgid "Manual shipment details saved."
 msgstr "Đã lưu thông tin vận đơn thủ công."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:664
+#: includes/class-vietnam-commerce-kit-shipping.php:674
 msgid "Manual shipment details saved and tracking email sent to the customer."
 msgstr ""
 "Đã lưu thông tin vận đơn thủ công và gửi email mã vận đơn cho khách hàng."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:668
+#: includes/class-vietnam-commerce-kit-shipping.php:678
 msgid ""
 "Manual shipment details saved, but the tracking email could not be sent."
 msgstr ""
 "Đã lưu thông tin vận đơn thủ công, nhưng không thể gửi email mã vận đơn."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:722
-#: includes/class-vietnam-commerce-kit-shipping.php:866
+#: includes/class-vietnam-commerce-kit-shipping.php:732
+#: includes/class-vietnam-commerce-kit-shipping.php:876
 msgid "This provider does not support this action."
 msgstr "Nhà cung cấp này không hỗ trợ thao tác này."
 
 #. translators: %s: error message.
-#: includes/class-vietnam-commerce-kit-shipping.php:741
-#: includes/class-vietnam-commerce-kit-shipping.php:892
+#: includes/class-vietnam-commerce-kit-shipping.php:751
+#: includes/class-vietnam-commerce-kit-shipping.php:902
 #, php-format
 msgid "Shipping action failed: %s"
 msgstr "Thao tác vận chuyển thất bại: %s"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:749
-#: includes/class-vietnam-commerce-kit-shipping.php:1961
+#: includes/class-vietnam-commerce-kit-shipping.php:759
+#: includes/class-vietnam-commerce-kit-shipping.php:1971
 msgid "Shipping provider returned an invalid response."
 msgstr "Nhà cung cấp vận chuyển trả về phản hồi không hợp lệ."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:792
+#: includes/class-vietnam-commerce-kit-shipping.php:802
 msgid "Tracking code is required."
 msgstr "Mã vận đơn là bắt buộc."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:942
+#: includes/class-vietnam-commerce-kit-shipping.php:952
 msgid "GHTK accepted the cancellation request. Confirmation is pending."
 msgstr "GHTK đã tiếp nhận yêu cầu hủy. Đang chờ xác nhận."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1043
+#: includes/class-vietnam-commerce-kit-shipping.php:1053
 msgid "Label ID"
 msgstr "Mã phiếu gửi"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1051
+#: includes/class-vietnam-commerce-kit-shipping.php:1061
 #: includes/emails/class-vietnam-commerce-kit-customer-shipping-tracking-email.php:209
 msgid "COD amount"
 msgstr "Số tiền COD"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1055
+#: includes/class-vietnam-commerce-kit-shipping.php:1065
 msgid "Last synced"
 msgstr "Đồng bộ lần cuối"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1072
+#: includes/class-vietnam-commerce-kit-shipping.php:1082
 msgid "No shipment data has been saved for this order."
 msgstr "Đơn hàng này chưa có dữ liệu vận đơn."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1122
+#: includes/class-vietnam-commerce-kit-shipping.php:1132
 msgid "Sync shipment"
 msgstr "Đồng bộ vận đơn"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1134
+#: includes/class-vietnam-commerce-kit-shipping.php:1144
 msgid "Print label"
 msgstr "In nhãn vận đơn"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1146
+#: includes/class-vietnam-commerce-kit-shipping.php:1156
 msgid "Cancel shipment"
 msgstr "Hủy vận đơn"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1417
+#: includes/class-vietnam-commerce-kit-shipping.php:1427
 msgid "The saved shipment provider is not available."
 msgstr "Nhà vận chuyển đã lưu hiện không khả dụng."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1438
+#: includes/class-vietnam-commerce-kit-shipping.php:1448
 msgid "Save tracking code"
 msgstr "Lưu mã vận đơn"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1439
-#: includes/class-vietnam-commerce-kit-shipping.php:1443
+#: includes/class-vietnam-commerce-kit-shipping.php:1449
+#: includes/class-vietnam-commerce-kit-shipping.php:1453
 msgid "Update tracking code"
 msgstr "Cập nhật mã vận đơn"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1459
+#: includes/class-vietnam-commerce-kit-shipping.php:1469
 msgid "Tracking URL"
 msgstr "Liên kết theo dõi"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1461
+#: includes/class-vietnam-commerce-kit-shipping.php:1471
 msgid "Leave blank to create the link from the carrier tracking URL template."
 msgstr "Để trống để tự tạo liên kết từ mẫu URL theo dõi của hãng vận chuyển."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1461
+#: includes/class-vietnam-commerce-kit-shipping.php:1471
 msgid "Tracking settings"
 msgstr "Cài đặt theo dõi"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1465
+#: includes/class-vietnam-commerce-kit-shipping.php:1475
 msgid "Email tracking details to the customer"
 msgstr "Gửi email thông tin vận chuyển tới khách hàng"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1522
+#: includes/class-vietnam-commerce-kit-shipping.php:1532
 msgid "Other carrier"
 msgstr "Nhà vận chuyển khác"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:1651
-#: includes/class-vietnam-commerce-kit-shipping.php:1664
+#: includes/class-vietnam-commerce-kit-shipping.php:1661
+#: includes/class-vietnam-commerce-kit-shipping.php:1674
 msgid "Create shipment"
 msgstr "Tạo vận đơn"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:2118
+#: includes/class-vietnam-commerce-kit-shipping.php:2128
 msgid ""
 "Enter a valid HTTP or HTTPS tracking URL, or leave it blank to use the "
 "carrier template."
@@ -2960,11 +2970,11 @@ msgstr ""
 "Nhập URL theo dõi HTTP hoặc HTTPS hợp lệ, hoặc để trống để sử dụng mẫu của "
 "đơn vị vận chuyển."
 
-#: includes/class-vietnam-commerce-kit-shipping.php:2186
+#: includes/class-vietnam-commerce-kit-shipping.php:2196
 msgid "Manually entered"
 msgstr "Nhập thủ công"
 
-#: includes/class-vietnam-commerce-kit-shipping.php:2213
+#: includes/class-vietnam-commerce-kit-shipping.php:2223
 msgid "Copy tracking code"
 msgstr "Sao chép mã vận đơn"
 

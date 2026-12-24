@@ -116,6 +116,9 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Identity {
 		$order->update_meta_data( self::META_CURRENT_ID, $new_id );
 		$order->delete_meta_data( self::META_CLOSED_ID );
 		$order->save();
+		if ( 'ghtk' === $provider_id && class_exists( 'Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments' ) ) {
+			Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments::queue_saved_shipment( $order );
+		}
 		return [ 'id' => $new_id, 'parent_id' => $previous_id ];
 	}
 
