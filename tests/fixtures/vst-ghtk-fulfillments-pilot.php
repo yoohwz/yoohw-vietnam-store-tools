@@ -17,10 +17,35 @@ final class VST_GHTK_Fulfillments_Pilot {
 	const SHIPMENT_KEY = '_vst_115_shipment_id';
 
 	private static $projecting = false;
+	private static $lock_held  = false;
 
 	public static function register() {
+		add_filter( 'pre_http_request', [ __CLASS__, 'block_ghtk_http' ], PHP_INT_MAX - 1, 3 );
 		foreach ( [ 'create', 'update', 'delete' ] as $action ) {
 			add_filter( 'woocommerce_fulfillment_before_' . $action, [ __CLASS__, 'guard_native_write' ] );
+		}
+		foreach ( [ 'create_shipment', 'sync_shipment', 'cancel_shipment', 'save_manual_shipment' ] as $action ) {
+			add_action( 'admin_post_yoohw_vietnam_store_tools_' . $action, [ __CLASS__, 'guard_carrier_admin_write' ], 0 );
+		}
+	}
+
+	public static function block_ghtk_http( $preempt, $request, $url ) {
+		if ( 'staging' === wp_get_environment_type() && defined( 'VST_115_CUTOFF' )
+			&& in_array( wp_parse_url( $url, PHP_URL_HOST ), [ 'services-staging.ghtklab.com', 'services.giaohangtietkiem.vn' ], true ) ) {
+			return new WP_Error( 'vst115_ghtk_http_blocked', 'The VST-115 fixture only allows simulated GHTK responses.' );
+		}
+
+		return $preempt;
+	}
+
+	public static function guard_carrier_admin_write() {
+		if ( ! function_exists( 'wc_get_order' ) || ! class_exists( 'Yoohw_Vietnam_Store_Tools_Request_Security' ) ) {
+			return;
+		}
+
+		$order_id = absint( Yoohw_Vietnam_Store_Tools_Request_Security::get_post_text( 'order_id' ) );
+		if ( self::is_pilot_order( wc_get_order( $order_id ) ) ) {
+			wp_die( 'Run the serialized VST-115 smoke test for this synthetic order.', '', [ 'response' => 403 ] );
 		}
 	}
 
@@ -44,14 +69,27 @@ final class VST_GHTK_Fulfillments_Pilot {
 	}
 
 	/**
-	 * Re-read confirmed state. The command never calls GHTK or mutates an order's carrier data.
+	 * The synthetic carrier driver and projection share one lock on this staging host.
 	 */
-	public static function project( $order_id, $expected_shipment_id ) {
+	public static function run_serially( callable $operation ) {
 		if ( ! defined( 'WP_CLI' ) || ! WP_CLI || ! defined( 'VST_115_LOCAL_LOCK_FILE' )
-			|| ! self::is_pilot_order( wc_get_order( $order_id ) )
-			|| ! FeaturesUtil::feature_is_enabled( 'fulfillments' )
-			|| ! current_user_can( 'manage_woocommerce' ) || ! current_user_can( 'edit_shop_order', $order_id ) ) {
-			throw new RuntimeException( 'The GHTK projection requires an authorized CLI operator and a new VST-115 staging order.' );
+			|| 'staging' !== wp_get_environment_type() || ! defined( 'WP_HTTP_BLOCK_EXTERNAL' ) || ! WP_HTTP_BLOCK_EXTERNAL
+			|| ! class_exists( 'Yoohw_Vietnam_Store_Tools_Internal' ) || ! current_user_can( 'manage_woocommerce' ) ) {
+			throw new RuntimeException( 'Run the GHTK pilot only from an authorized, network-isolated staging CLI.' );
+		}
+
+		if ( ! defined( 'VST_115_CUTOFF' ) || ! is_int( VST_115_CUTOFF ) || VST_115_CUTOFF <= 0 || VST_115_CUTOFF >= time()
+			|| ! defined( 'WC_VERSION' ) || '11.4.1' !== WC_VERSION || ! FeaturesUtil::feature_is_enabled( 'fulfillments' ) ) {
+			throw new RuntimeException( 'Set the staging cutoff and enable the verified WooCommerce Fulfillments version first.' );
+		}
+
+		$settings = Yoohw_Vietnam_Store_Tools_Internal::get_ghtk_connection_settings();
+		if ( 'staging' !== $settings['environment'] || 'vst115-synthetic-only' !== $settings['api_token']
+			|| 'https://services-staging.ghtklab.com' !== $settings['base_url'] ) {
+			throw new RuntimeException( 'The GHTK pilot requires synthetic staging configuration.' );
+		}
+		if ( self::$lock_held ) {
+			return $operation();
 		}
 
 		$lock = fopen( VST_115_LOCAL_LOCK_FILE, 'c' );
@@ -61,13 +99,33 @@ final class VST_GHTK_Fulfillments_Pilot {
 
 		try {
 			if ( ! flock( $lock, LOCK_EX | LOCK_NB ) ) {
-				throw new RuntimeException( 'A GHTK pilot projection is already running.' );
+				throw new RuntimeException( 'A GHTK pilot operation is already running.' );
 			}
-			return self::project_current( $order_id, $expected_shipment_id );
+			self::$lock_held = true;
+			return $operation();
 		} finally {
-			self::$projecting = false;
+			self::$lock_held = false;
 			fclose( $lock );
 		}
+	}
+
+	/**
+	 * Re-read confirmed state. This method never calls GHTK.
+	 */
+	public static function project( $order_id, $expected_shipment_id ) {
+		return self::run_serially(
+			static function () use ( $order_id, $expected_shipment_id ) {
+				if ( ! self::is_pilot_order( wc_get_order( $order_id ) ) || ! current_user_can( 'edit_shop_order', $order_id ) ) {
+					throw new RuntimeException( 'The GHTK projection requires an authorized CLI operator and a new VST-115 staging order.' );
+				}
+
+				try {
+					return self::project_current( $order_id, $expected_shipment_id );
+				} finally {
+					self::$projecting = false;
+				}
+			}
+		);
 	}
 
 	private static function project_current( $order_id, $expected_shipment_id ) {
