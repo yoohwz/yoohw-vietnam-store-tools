@@ -105,6 +105,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 	private $outbound;
 	private $woo_refund_lookup;
 	private $woo_refund;
+	private $finished_refunds = array();
 	private $locked_order_id = '';
 	private $prefix;
 	private $order_lock;
@@ -140,24 +141,42 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 		if ( ! $this->outbound || ! $this->order_lock || ! $woo_refund || ! $woo_refund->get_id()
 			|| null === $amount || ! is_finite( $amount )
 			|| $amount < 1 || $amount !== round( $amount )
-			|| ! Yoohw_Vietnam_Store_Tools_PayPal_Conversion::validate_snapshot( $snapshot )
-			|| ! $this->order_lock->acquire( $snapshot['paypal_order_id'] ) ) {
+			|| ! Yoohw_Vietnam_Store_Tools_PayPal_Conversion::validate_snapshot( $snapshot ) ) {
 			return false;
 		}
-		$this->locked_order_id = $snapshot['paypal_order_id'];
+		$paypal_id = $snapshot['paypal_order_id'];
+		// A later refund in the same PHP request can proceed once the previous
+		// WooCommerce call and all of its success callbacks have returned.
+		if ( isset( $this->finished_refunds[ $paypal_id ] ) ) {
+			$stack = array_column( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ), 'function' );
+			if ( 1 === count( array_keys( $stack, 'wc_create_refund', true ) ) ) {
+				( $this->finished_refunds[ $paypal_id ] )();
+			}
+		}
+		if ( ! $this->order_lock->acquire( $paypal_id ) ) {
+			return false;
+		}
+		$this->locked_order_id = $paypal_id;
 		$this->woo_refund      = $woo_refund;
-		$paypal_id            = $this->locked_order_id;
 		$woo_refund_id        = $woo_refund->get_id();
-		$release              = function ( int $finished_id = 0 ) use ( $paypal_id, $woo_refund_id, &$release ): void {
+		$finished             = function ( int $order_id, int $finished_id ) use ( $paypal_id, $woo_refund_id, &$release ): void {
+			if ( $woo_refund_id === $finished_id ) {
+				$this->finished_refunds[ $paypal_id ] = $release;
+			}
+		};
+		$release              = function ( int $finished_id = 0 ) use ( $paypal_id, $woo_refund_id, $finished, &$release ): void {
 			if ( $finished_id && $woo_refund_id !== $finished_id ) {
 				return;
 			}
 			remove_action( 'woocommerce_delete_order_refund', $release, PHP_INT_MAX );
+			remove_action( 'woocommerce_order_refunded', $finished, PHP_INT_MAX );
 			remove_action( 'shutdown', $release, PHP_INT_MAX );
+			unset( $this->finished_refunds[ $paypal_id ] );
 			$this->order_lock->release( $paypal_id );
 		};
 		// WooCommerce may still roll back the refund after its success callbacks.
 		add_action( 'woocommerce_delete_order_refund', $release, PHP_INT_MAX );
+		add_action( 'woocommerce_order_refunded', $finished, PHP_INT_MAX, 2 );
 		add_action( 'shutdown', $release, PHP_INT_MAX, 0 );
 		try {
 			$wc_order->get_data_store()->read( $wc_order );

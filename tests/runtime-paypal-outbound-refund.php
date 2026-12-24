@@ -141,7 +141,6 @@ foreach ( array( 'lost-response', 'pending' ) as $scenario ) {
 			'reason'         => 'Outbound refund fixture',
 			'refund_payment' => true,
 		) );
-		do_action( 'shutdown' );
 		return $result;
 	};
 

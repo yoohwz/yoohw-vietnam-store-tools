@@ -137,7 +137,6 @@ try {
 		$before_refunds = count( vst104_http( '/refund' ) );
 		foreach ( array( 25000, 110000 ) as $amount ) {
 			$refund = wc_create_refund( array( 'order_id' => $order_id, 'amount' => $amount, 'reason' => 'VST104 simulated refund', 'refund_payment' => true ) );
-			do_action( 'shutdown' );
 			vst_assert_same( false, is_wp_error( $refund ), $flow . ' WooCommerce automatic partial/full refund: ' . ( is_wp_error( $refund ) ? $refund->get_error_message() : 'success' ) );
 		}
 		$refunds = array_slice( vst104_http( '/refund' ), $before_refunds );
