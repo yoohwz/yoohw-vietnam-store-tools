@@ -1,7 +1,7 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: Vietnam Store Toolkit for WooCommerce 1.2.2\n"
+"Project-Id-Version: Vietnam Store Toolkit for WooCommerce 1.2.3\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/yoohw-vietnam-"
 "store-tools\n"
 "POT-Creation-Date: 2026-12-24T02:40:14+00:00\n"

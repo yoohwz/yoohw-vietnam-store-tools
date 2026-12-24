@@ -164,11 +164,11 @@ Yes. The plugin is HPOS-compatible and includes Vietnamese translations for the 
 
 == Changelog ==
 
-= 1.2.2 (October 31, 2026) =
+= 1.2.3 (In development) =
 
-* Fix: Corrected Vietnam store links to WooCommerce's native bank-transfer settings and return navigation.
-* Fix: Required an account number when adding or editing Vietnamese bank accounts in WooCommerce's native bank-transfer modal.
-* Compatibility: Restored guarded PayPal VND-to-USD checkout with WooCommerce PayPal Payments 4.2 using public SDK stack selection instead of depending on SdkV6Manager; retained a bounded refund adapter.
-* Fix: Improved PayPal availability, USD quote display, and failed-quote checkout protection in Classic Checkout and Checkout Blocks while preserving locked rates, VND order totals, and partial/full USD refund allocation.
+* Compatibility: Updated the integration contract for WooCommerce PayPal Payments 4.2.3. WooCommerce orders stay in VND and each PayPal payment uses its locked USD rate.
+* Fix: Reconcile completed PayPal captures and refunds initiated in PayPal using signed webhooks and authenticated readback.
+* Fix: Record refunds initiated in WooCommerce only after PayPal confirms completion. Retries reuse the original PayPal request, and signed webhooks can recover an interrupted WooCommerce refund.
+* Safety: Require a compatible PayPal Payments integration with shared locking for automatic refunds on converted orders. Use a distinct reason for a separate refund of the same amount on the same order.
 
 See `changelog.txt` for the complete change history.

@@ -1,5 +1,12 @@
 === Vietnam Store Toolkit for WooCommerce - Nhật ký thay đổi tiếng Việt ===
 
+= 1.2.3 (Đang phát triển) =
+
+* Tương thích: Cập nhật tích hợp với WooCommerce PayPal Payments 4.2.3. Đơn WooCommerce giữ nguyên VND và mỗi giao dịch PayPal dùng tỷ giá USD đã khóa.
+* Sửa lỗi: Đối soát giao dịch thu tiền đã hoàn tất và khoản hoàn tiền khởi tạo từ PayPal bằng webhook có chữ ký và dữ liệu xác thực từ API PayPal.
+* Sửa lỗi: Chỉ ghi nhận khoản hoàn tiền khởi tạo từ WooCommerce sau khi PayPal xác nhận hoàn tất. Lần thử lại dùng cùng mã yêu cầu PayPal để tránh hoàn trùng, và webhook có chữ ký có thể khôi phục bản ghi WooCommerce bị gián đoạn.
+* An toàn: Chỉ hỗ trợ hoàn tiền tự động cho đơn đã quy đổi khi bản PayPal Payments tương thích và có cơ chế khóa dùng chung. Dùng lý do khác nếu cần thực hiện một khoản hoàn riêng có cùng số tiền trên cùng đơn.
+
 = 1.2.2 (31/10/2026) =
 
 * Sửa lỗi: Sửa các liên kết từ Vietnam store đến cài đặt Chuyển khoản ngân hàng nguyên bản của WooCommerce và điều hướng quay lại.
