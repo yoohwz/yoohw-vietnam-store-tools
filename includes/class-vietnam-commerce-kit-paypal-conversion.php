@@ -668,6 +668,9 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		);
 		if ( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type ) {
 			$types['webhook.endpoint.handler']    = 'array';
+			$types['api.host']                    = 'string';
+			$types['api.key']                     = 'string';
+			$types['api.merchant_id']             = 'string';
 			$types['api.helper.paypal-order-lock'] = 'WooCommerce\\PayPalCommerce\\ApiClient\\Helper\\PayPalOrderLock';
 		}
 		return $types;

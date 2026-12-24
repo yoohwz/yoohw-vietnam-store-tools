@@ -20,6 +20,7 @@ use WooCommerce\PayPalCommerce\ApiClient\Helper\PayPalOrderLock;
 use WooCommerce\PayPalCommerce\Vendor\Inpsyde\Modularity\Module\ExtendingModule;
 use WooCommerce\PayPalCommerce\Vendor\Psr\Container\ContainerInterface;
 use WooCommerce\PayPalCommerce\Vendor\Psr\Log\LoggerInterface;
+use WooCommerce\PayPalCommerce\WcGateway\Gateway\PayPalGateway;
 use WooCommerce\PayPalCommerce\WcGateway\Helper\RefundFeesUpdater;
 use WooCommerce\PayPalCommerce\WcGateway\Processor\RefundProcessor;
 
@@ -39,13 +40,25 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module implements ExtendingMod
 		$extensions = array(
 			'wcgateway.processor.refunds' => function ( $service, ContainerInterface $container ) {
 				unset( $service );
+				$outbound = null;
+				if ( $this->reconcile_webhooks ) {
+					require_once __DIR__ . '/class-vietnam-commerce-kit-paypal-outbound-refund.php';
+					$outbound = new Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund(
+						$container->get( 'api.endpoint.order' ),
+						$container->get( 'api.endpoint.payments' ),
+						$container->get( 'api.host' ),
+						$container->get( 'api.key' ),
+						$container->get( 'api.merchant_id' )
+					);
+				}
 				return new Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor(
 					$container->get( 'api.endpoint.order' ),
 					$container->get( 'api.endpoint.payments' ),
 					$container->get( 'wcgateway.helper.refund-fees-updater' ),
 					$container->get( 'api.prefix' ),
 					$container->get( 'woocommerce.logger.woocommerce' ),
-					$this->reconcile_webhooks ? $container->get( 'api.helper.paypal-order-lock' ) : null
+					$this->reconcile_webhooks ? $container->get( 'api.helper.paypal-order-lock' ) : null,
+					$outbound
 				);
 			},
 		);
@@ -66,7 +79,11 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module implements ExtendingMod
 
 final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends RefundProcessor {
 
-	private $payments_endpoint;
+	private $orders;
+	private $refund_fees;
+	private $logger;
+	private $outbound;
+	private $locked_order_id = '';
 	private $prefix;
 	private $order_lock;
 
@@ -79,36 +96,75 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 	 * @param string|InvoicePrefixGetter      $prefix Verified PPCP invoice prefix dependency.
 	 * @param LoggerInterface                 $logger Logger.
 	 * @param PayPalOrderLock|null             $order_lock Shared lock on PPCP versions that reconcile webhooks.
+	 * @param Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund|null $outbound Verified refund operation handler.
 	 */
-	public function __construct( OrderEndpoint $order_endpoint, PaymentsEndpoint $payments_endpoint, RefundFeesUpdater $refund_fees_updater, $prefix, LoggerInterface $logger, ?PayPalOrderLock $order_lock = null ) {
+	public function __construct( OrderEndpoint $order_endpoint, PaymentsEndpoint $payments_endpoint, RefundFeesUpdater $refund_fees_updater, $prefix, LoggerInterface $logger, ?PayPalOrderLock $order_lock = null, ?Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund $outbound = null ) {
 		parent::__construct( $order_endpoint, $payments_endpoint, $refund_fees_updater, $prefix, $logger );
-		$this->payments_endpoint = $payments_endpoint;
-		$this->prefix            = $prefix;
-		$this->order_lock        = $order_lock;
+		$this->orders      = $order_endpoint;
+		$this->refund_fees = $refund_fees_updater;
+		$this->logger      = $logger;
+		$this->prefix      = $prefix;
+		$this->order_lock  = $order_lock;
+		$this->outbound    = $outbound;
 	}
 
 	public function process( \WC_Order $wc_order, ?float $amount = null, string $reason = '' ): bool {
-		$snapshot = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META, true );
-		if ( ! $this->order_lock || '' === $snapshot ) {
+		if ( ! $wc_order->meta_exists( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META ) ) {
 			return parent::process( $wc_order, $amount, $reason );
 		}
-		if ( ! Yoohw_Vietnam_Store_Tools_PayPal_Conversion::validate_snapshot( $snapshot ) || ! $this->order_lock->acquire( $snapshot['paypal_order_id'] ) ) {
+		$snapshot = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META );
+		if ( ! $this->outbound || ! $this->order_lock || null === $amount || ! is_finite( $amount )
+			|| $amount < 1 || $amount !== round( $amount )
+			|| ! Yoohw_Vietnam_Store_Tools_PayPal_Conversion::validate_snapshot( $snapshot )
+			|| ! $this->order_lock->acquire( $snapshot['paypal_order_id'] ) ) {
 			return false;
 		}
+		$this->locked_order_id = $snapshot['paypal_order_id'];
 		try {
 			$wc_order->get_data_store()->read( $wc_order );
-			return parent::process( $wc_order, $amount, $reason );
+			if ( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::GATEWAY_ID !== $wc_order->get_payment_method()
+				|| 'VND' !== $wc_order->get_currency()
+				|| $this->locked_order_id !== $wc_order->get_meta( PayPalGateway::ORDER_ID_META_KEY )
+				|| $snapshot !== $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META )
+				|| wc_format_decimal( $snapshot['vnd_total'], 2 ) !== wc_format_decimal( $wc_order->get_total(), 2 ) ) {
+				return false;
+			}
+			$id = $this->outbound->prepare_woo_refund( $wc_order, number_format( $amount, 0, '.', '' ) );
+			if ( '' === $id ) {
+				$id = $this->refund( $this->orders->order( $this->locked_order_id ), $wc_order, $amount, $reason );
+			}
+			try {
+				$ids = $wc_order->get_meta( PayPalGateway::REFUNDS_META_KEY );
+				$ids = is_array( $ids ) ? $ids : array();
+				if ( ! in_array( $id, $ids, true ) ) {
+					$ids[] = $id;
+					$wc_order->update_meta_data( PayPalGateway::REFUNDS_META_KEY, $ids );
+					$wc_order->save_meta_data();
+				}
+				$this->refund_fees->update( $wc_order );
+			} catch ( Throwable $error ) {
+				$this->logger->warning( 'VST confirmed the converted refund but could not update supplemental PayPal refund details.' );
+			}
+			return true;
+		} catch ( RuntimeException $error ) {
+			$this->logger->warning( $error->getMessage() );
+			return false;
+		} catch ( Throwable $error ) {
+			$this->logger->warning( 'VST could not confirm the PayPal refund. Retry the same WooCommerce refund.' );
+			return false;
 		} finally {
-			$this->order_lock->release( $snapshot['paypal_order_id'] );
+			$this->order_lock->release( $this->locked_order_id );
+			$this->locked_order_id = '';
 		}
 	}
 
 	public function refund( Order $order, \WC_Order $wc_order, float $amount, string $reason = '' ): string {
 		$snapshot = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META, true );
-		if ( ! is_array( $snapshot ) || empty( $snapshot ) ) {
+		if ( ! $wc_order->meta_exists( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META ) ) {
 			return parent::refund( $order, $wc_order, $amount, $reason );
 		}
-		if ( $wc_order->get_payment_method() !== Yoohw_Vietnam_Store_Tools_PayPal_Conversion::GATEWAY_ID
+		if ( ! $this->outbound || '' === $this->locked_order_id || $order->id() !== $this->locked_order_id || 'CAPTURE' !== $order->intent()
+			|| $wc_order->get_payment_method() !== Yoohw_Vietnam_Store_Tools_PayPal_Conversion::GATEWAY_ID
 			|| ! Yoohw_Vietnam_Store_Tools_PayPal_Conversion::validate_snapshot( $snapshot )
 			|| $order->id() !== $snapshot['paypal_order_id'] ) {
 			throw new RuntimeException( 'Invalid PayPal USD conversion snapshot.' );
@@ -130,7 +186,10 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 		}
 
 		$refunds = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META, true );
-		$refunds = is_array( $refunds ) ? $refunds : array();
+		$refunds = '' === $refunds ? array() : $refunds;
+		if ( ! is_array( $refunds ) ) {
+			throw new RuntimeException( 'Invalid converted refund history.' );
+		}
 		foreach ( $refunds as $entry ) {
 			if ( ! empty( $entry['capture_id'] ) && $entry['capture_id'] !== $capture->id() ) {
 				throw new RuntimeException( 'Converted refund capture does not match the original capture.' );
@@ -155,7 +214,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 			$reason,
 			new Amount( new Money( (float) $usd_amount, 'USD' ) )
 		);
-		$refund_id  = $this->payments_endpoint->refund( $refund );
+		$refund_id  = $this->outbound->complete( $wc_order, $order, $refund, $vnd_amount, $usd_cents, $refunds );
 
 		$refunds[] = array(
 			'vnd_amount' => $vnd_amount,

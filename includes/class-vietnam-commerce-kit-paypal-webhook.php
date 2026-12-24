@@ -16,6 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once __DIR__ . '/class-vietnam-commerce-kit-paypal-outbound-refund.php';
+
 final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 
 	private const REFUND_RECORD = '_yoohw_vietnam_store_tools_paypal_refund_record';
@@ -275,6 +277,13 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Webhook implements RequestHandler {
 		if ( $recorded ) {
 			$this->verify_local_total( $order, $expected_vnd );
 			return;
+		}
+
+		$operation = $order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund::META );
+		if ( '' !== $operation && ( ! is_array( $operation ) || ! in_array( $operation['refund_id'] ?? '', array_column( $history, 'refund_id' ), true ) ) ) {
+			// An unresolved outgoing refund can still be the same provider refund.
+			// Retry through the original WooCommerce operation so its VND assignment is preserved.
+			throw new RuntimeException( 'An outbound PayPal refund is awaiting WooCommerce reconciliation.' );
 		}
 
 		$vnd   = Yoohw_Vietnam_Store_Tools_PayPal_Conversion::calculate_external_refund_vnd( $snapshot, $history, $usd );

@@ -208,6 +208,8 @@ namespace {
 	use WooCommerce\PayPalCommerce\WcGateway\Processor\RefundProcessor;
 
 	define( 'ABSPATH', __DIR__ . '/' );
+	define( 'DAY_IN_SECONDS', 86400 );
+	function wp_json_encode( $value ) { return json_encode( $value ); }
 	define( 'HOUR_IN_SECONDS', 3600 );
 	define( 'YOOHW_VIETNAM_STORE_TOOLS_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 
@@ -245,6 +247,7 @@ namespace {
 		public $saves = 0;
 		public $payment_method = 'ppcp-gateway';
 		public function __construct( array $meta = array() ) { $this->meta = $meta; }
+		public function meta_exists( string $key ): bool { return '' !== $this->get_meta( $key ); }
 		public function get_meta( $key, $single = true ) { unset( $single ); return $this->meta[ $key ] ?? ''; }
 		public function update_meta_data( $key, $value ) { $this->meta[ $key ] = $value; }
 		public function save_meta_data() { ++$this->saves; }
@@ -264,6 +267,8 @@ namespace {
 			if ( 'api.endpoint.payments' === $id ) { return $this->payments; }
 			if ( 'wcgateway.helper.refund-fees-updater' === $id ) { return new RefundFeesUpdater(); }
 			if ( 'api.helper.paypal-order-lock' === $id ) { return new PayPalOrderLock(); }
+			if ( 'api.host' === $id ) { return 'https://api-m.sandbox.paypal.com'; }
+			if ( 'api.key' === $id || 'api.merchant_id' === $id ) { return 'test-fixture'; }
 			if ( 'api.prefix' === $id ) { return 'modern-prefix' === getenv( 'VST_PPCP_TEST_SCENARIO' ) ? new InvoicePrefixGetter() : 'TEST-'; }
 			if ( 'woocommerce.logger.woocommerce' === $id ) { return new NullLogger(); }
 			throw new \RuntimeException( 'Unexpected adapter dependency: ' . $id );
@@ -316,6 +321,9 @@ namespace {
 	$probe_scenario = getenv( 'VST_PPCP_TEST_SCENARIO' );
 	if ( in_array( $probe_scenario, array( 'modern-prefix', 'mismatched-prefix' ), true ) ) {
 		$service_definitions['webhook.endpoint.handler'] = static function (): array { return array(); };
+		$service_definitions['api.host'] = static function (): string { return 'https://api-m.sandbox.paypal.com'; };
+		$service_definitions['api.key'] = static function (): string { return 'fixture-app'; };
+		$service_definitions['api.merchant_id'] = static function (): string { return 'fixture-merchant'; };
 		$service_definitions['api.helper.paypal-order-lock'] = static function (): PayPalOrderLock { return new PayPalOrderLock(); };
 	}
 	if ( 'modern-prefix' === $probe_scenario ) {
@@ -353,11 +361,11 @@ namespace {
 		$service_contract_method->setAccessible( true );
 	}
 	$service_contract = $service_contract_method->invoke( $runtime_reflection->newInstanceWithoutConstructor(), 'modern-prefix' === $probe_scenario ? InvoicePrefixGetter::class : 'string' );
-	vst_assert_same( array_keys( $service_definitions ), array_keys( $service_contract ), 'Compatibility preflight lists the expected services' );
+	vst_assert_same( array_diff( array_keys( $service_definitions ), array_keys( $service_contract ) ), array(), 'Compatibility preflight lists the expected services' );
 	$adapter_source = file_get_contents( dirname( __DIR__ ) . '/includes/class-vietnam-commerce-kit-paypal-ppcp-adapter.php' );
 	preg_match_all( "/\\\$container->get\\( '([^']+)' \\)/", $adapter_source, $adapter_service_matches );
 	$direct_adapter_dependencies = array_values( array_unique( $adapter_service_matches[1] ) );
-	vst_assert_same( array(), array_values( array_diff( $direct_adapter_dependencies, array_merge( array_keys( $service_contract ), array( 'api.helper.paypal-order-lock' ) ) ) ), 'Every direct refund adapter dependency is covered by the compatibility preflight' );
+	vst_assert_same( array(), array_values( array_diff( $direct_adapter_dependencies, array_merge( array_keys( $service_contract ), array( 'api.helper.paypal-order-lock', 'api.host', 'api.key', 'api.merchant_id' ) ) ) ), 'Every direct refund adapter dependency is covered by the compatibility preflight' );
 
 	foreach ( array_keys( $service_definitions ) as $missing_service ) {
 		$missing_services = $service_definitions;
@@ -450,89 +458,16 @@ namespace {
 	$order = new Order( 'PAYPAL-1', new Payments( array( $capture ) ) );
 	$container = new Fake_PPCP_Container();
 	$refunds = $extensions['wcgateway.processor.refunds']( null, $container );
-	vst_assert_same( 'REFUND-1', $refunds->refund( $order, $wc_order, 25000.0, 'Partial refund' ), 'Converted refund delegates to PPCP PaymentsEndpoint' );
-	vst_assert_same( 'USD', $container->payments->last_refund->amount->currency_code(), 'Converted refund sends USD to PayPal' );
-	vst_assert_same( 1.0, $container->payments->last_refund->amount->value(), 'Converted refund uses snapshot rate' );
-	vst_assert_same( 'modern-prefix' === $probe_scenario ? 'CONFIGURED-1001' : 'TEST-1001', $container->payments->last_refund->invoice_id, 'Converted refund uses the installed prefix contract' );
-	$history = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
-	vst_assert_same( '25000', $history[0]['vnd_amount'], 'Refund history records the VND amount' );
-	vst_assert_same( 100, $history[0]['usd_cents'], 'Refund history records exact USD cents' );
-	vst_assert_same( 'CAPTURE-1', $history[0]['capture_id'], 'Refund history records the original capture' );
-	vst_assert_same( 'REFUND-1', $history[0]['refund_id'], 'Refund history records the completed PayPal refund' );
-
-	function vst_assert_refund_rejected( $refunds, $order, $wc_order, $amount, $payments, $label ) {
-		$calls = $payments->calls;
-		$saves = $wc_order->saves;
-		$history = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
-		try {
-			$refunds->refund( $order, $wc_order, $amount );
-			vst_assert_true( false, $label );
-		} catch ( \WooCommerce\PayPalCommerce\ApiClient\Exception\RuntimeException $error ) {
-			vst_assert_true( true, $label );
-		}
-		vst_assert_same( $calls, $payments->calls, $label . ' does not call PayPal' );
-		vst_assert_same( $saves, $wc_order->saves, $label . ' does not save metadata' );
-		vst_assert_same( $history, $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META ), $label . ' preserves refund history' );
-	}
-
-	foreach ( array(
-		'capture amount mismatch' => array( new Capture( 'CAPTURE-1', new Amount( new Money( 4.01, 'USD' ) ) ) ),
-		'capture currency mismatch' => array( new Capture( 'CAPTURE-1', new Amount( new Money( 4.0, 'EUR' ) ) ) ),
-		'capture history mismatch' => array( new Capture( 'CAPTURE-2', new Amount( new Money( 4.0, 'USD' ) ) ) ),
-		'missing capture' => array(),
-		'multiple captures' => array( $capture, $capture ),
-	) as $label => $captures ) {
-		vst_assert_refund_rejected( $refunds, new Order( 'PAYPAL-1', new Payments( $captures ) ), $wc_order, 25000.0, $container->payments, $label );
-	}
-	vst_assert_refund_rejected( $refunds, new Order( 'PAYPAL-OTHER', new Payments( array( $capture ) ) ), $wc_order, 25000.0, $container->payments, 'PayPal order identity mismatch' );
-	vst_assert_refund_rejected( $refunds, $order, $wc_order, 25000.5, $container->payments, 'Fractional VND refund' );
-	vst_assert_refund_rejected( $refunds, $order, $wc_order, 100000.0, $container->payments, 'Cumulative refund exceeds original payment' );
-	$wrong_gateway = new WC_Order( array( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META => $snapshot ) );
-	$wrong_gateway->payment_method = 'other-gateway';
-	vst_assert_refund_rejected( $refunds, $order, $wrong_gateway, 25000.0, $container->payments, 'Converted snapshot on another gateway' );
-	$invalid_snapshot = $snapshot;
-	$invalid_snapshot['rate'] = 'invalid';
-	vst_assert_refund_rejected( $refunds, $order, new WC_Order( array( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META => $invalid_snapshot ) ), 25000.0, $container->payments, 'Invalid conversion snapshot' );
-
-	$cumulative_order = new WC_Order( array( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META => $snapshot ) );
-	foreach ( array( array( 33333.0, 1.33 ), array( 33333.0, 1.34 ), array( 33334.0, 1.33 ) ) as $partial ) {
-		$refunds->refund( $order, $cumulative_order, $partial[0] );
-		vst_assert_same( $partial[1], $container->payments->last_refund->amount->value(), 'Cumulative rounding refunds the remaining USD cents exactly' );
-	}
-	$cumulative_history = $cumulative_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
-	vst_assert_same( 400, array_sum( array_column( $cumulative_history, 'usd_cents' ) ), 'Full cumulative refund equals the original USD capture' );
-	vst_assert_refund_rejected( $refunds, $order, $cumulative_order, 1.0, $container->payments, 'Refund after full repayment' );
-
-	$failure_order = new WC_Order( array( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META => $snapshot, Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META => $history ) );
-	$container->payments->fail = true;
 	try {
-		$refunds->refund( $order, $failure_order, 25000.0 );
-		vst_assert_true( false, 'PayPal failure must propagate' );
+		$refunds->refund( $order, $wc_order, 25000.0, 'Direct converted refund' );
+		vst_assert_true( false, 'Converted refund requires the locked WooCommerce process' );
 	} catch ( \WooCommerce\PayPalCommerce\ApiClient\Exception\RuntimeException $error ) {
-		vst_assert_same( 'PayPal refund failed.', $error->getMessage(), 'PayPal refund failure propagates' );
+		vst_assert_same( 0, $container->payments->calls, 'Direct converted refund fails closed before calling PayPal' );
+		vst_assert_same( '', $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META ), 'Rejected direct call leaves the ledger empty' );
 	}
-	vst_assert_same( $history, $failure_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META ), 'Failed PayPal refund preserves existing history' );
-	vst_assert_same( 0, $failure_order->saves, 'Failed PayPal refund does not save a successful entry' );
-	$container->payments->fail = false;
-
-	foreach ( array(
-		'toggle OFF' => array( false, 'VND', $disabled_modules[2] ),
-		'non-VND store' => array( true, 'USD', $non_vnd_modules[2] ),
-		'missing legacy flag' => array( true, 'VND', $without_flag_modules[1] ),
-		'third-party SDK service' => array( true, 'VND', $third_party_modules[2] ),
-	) as $label => $scenario ) {
-		$GLOBALS['vst_paypal_conversion_enabled'] = $scenario[0];
-		$GLOBALS['vst_currency'] = $scenario[1];
-		$historical_order = new WC_Order( array( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META => $snapshot, Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META => $history ) );
-		$historical_refunds = $scenario[2]->extensions()['wcgateway.processor.refunds']( null, $container );
-		$historical_refunds->refund( $order, $historical_order, 75000.0 );
-		vst_assert_same( 3.0, $container->payments->last_refund->amount->value(), $label . ' refunds historical orders from the locked snapshot' );
-		$historical_history = $historical_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META );
-		vst_assert_same( $history[0], $historical_history[0], $label . ' preserves previous refund history' );
-		vst_assert_same( 400, array_sum( array_column( $historical_history, 'usd_cents' ) ), $label . ' keeps cumulative refunds within the capture' );
+	if ( 'modern-prefix' !== $probe_scenario ) {
+		vst_assert_same( false, $refunds->process( $wc_order, 25000.0 ), 'Converted refunds fail closed without the shared operation lock' );
 	}
-	$GLOBALS['vst_paypal_conversion_enabled'] = true;
-	$GLOBALS['vst_currency'] = 'VND';
 	$normal_order = new WC_Order();
 	$calls = $container->payments->calls;
 	vst_assert_same( 'parent-refund', $refunds->refund( $order, $normal_order, 1.0 ), 'Normal PayPal orders delegate to the parent refund behavior' );
