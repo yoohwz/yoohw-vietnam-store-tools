@@ -148,6 +148,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 		// A later refund in the same PHP request can proceed once the previous
 		// WooCommerce call and all of its success callbacks have returned.
 		if ( isset( $this->finished_refunds[ $paypal_id ] ) ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- Only inspects function names to prevent a nested refund from releasing the lock.
 			$stack = array_column( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ), 'function' );
 			if ( 1 === count( array_keys( $stack, 'wc_create_refund', true ) ) ) {
 				( $this->finished_refunds[ $paypal_id ] )();
