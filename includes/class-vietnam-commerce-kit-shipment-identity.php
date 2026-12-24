@@ -31,7 +31,8 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Identity {
 		}
 		$closed_id = (string) $order->get_meta( self::META_CLOSED_ID, true );
 		// Old cancelled shipments have no lifecycle marker; their shipping status is enough to prevent reopening.
-		$closed = '' !== $id && ( $id === $closed_id || ( isset( $data['status_id'] ) && 'cancelled' === $data['status_id'] ) );
+		$status = $data['status_id'] ?? '';
+		$closed = '' !== $id && ( $id === $closed_id || 'cancelled' === $status || ( 'ghtk' === ( $data['provider'] ?? '' ) && '-1' === $status ) );
 		return [ 'id' => $id, 'closed' => $closed, 'data' => $data ];
 	}
 
@@ -61,6 +62,9 @@ final class Yoohw_Vietnam_Store_Tools_Shipment_Identity {
 		}
 		self::refresh_order( $order );
 		$current = self::get_current_shipment( $order );
+		if ( 'ghtk' === ( $current['data']['provider'] ?? '' ) ) {
+			return new WP_Error( 'yoohw_vietnam_store_tools_ghtk_cancellation_pending', __( 'GHTK has not confirmed cancellation. Sync the shipment to check again.', 'yoohw-vietnam-store-tools' ) );
+		}
 		$materialized_legacy = 'legacy:' . $order->get_id() === $expected_id
 			&& $current['id'] === (string) $order->get_meta( self::META_LEGACY_ID, true );
 		if ( '' === (string) $expected_id || ( $expected_id !== $current['id'] && ! $materialized_legacy ) || $current['id'] === (string) $order->get_meta( self::META_CLOSED_ID, true ) ) {

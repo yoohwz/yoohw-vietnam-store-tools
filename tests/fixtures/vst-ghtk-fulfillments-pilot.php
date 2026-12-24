@@ -157,7 +157,8 @@ final class VST_GHTK_Fulfillments_Pilot {
 		self::$projecting = true;
 		if ( $current['closed'] ) {
 			if ( $expected_shipment_id !== $order->get_meta( Yoohw_Vietnam_Store_Tools_Shipment_Identity::META_CLOSED_ID, true )
-				|| 'cancel' !== ( $raw['action'] ?? '' ) ) {
+				|| 'sync' !== ( $raw['action'] ?? '' ) || $label !== ( $raw['response']['order']['label_id'] ?? '' )
+				|| ! in_array( $raw['response']['order']['status'] ?? null, [ -1, '-1' ], true ) ) {
 				throw new RuntimeException( 'The current GHTK cancellation has not been confirmed.' );
 			}
 

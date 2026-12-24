@@ -158,12 +158,11 @@ $order_id = VST_GHTK_Fulfillments_Pilot::run_serially(
 
 		$reply = 'wrong_label';
 		$wrong = vst115_require_success( $provider['sync_shipment']( $order ) );
-		vst115_require_success( Yoohw_Vietnam_Store_Tools_Shipping::update_order_shipping_data_for_shipment( $order, $provider, $wrong, $id ) );
-		vst115_expect_rejection( static function () use ( $order_id, $id ) {
-			VST_GHTK_Fulfillments_Pilot::project( $order_id, $id );
-		}, 'different WooCommerce fulfillment' );
-		vst_assert_same( $label, ( new Fulfillment( $row_id ) )->get_tracking_number(), 'A different carrier label cannot overwrite the native fulfillment' );
-		vst115_require_success( Yoohw_Vietnam_Store_Tools_Shipping::update_order_shipping_data_for_shipment( $order, $provider, $sync, $id ) );
+		vst_assert_true(
+			is_wp_error( Yoohw_Vietnam_Store_Tools_Shipping::update_order_shipping_data_for_shipment( $order, $provider, $wrong, $id ) ),
+			'A different carrier label is rejected before overwriting the order or fulfillment'
+		);
+		vst_assert_same( $label, ( new Fulfillment( $row_id ) )->get_tracking_number(), 'The native fulfillment retains the original label' );
 		$order = wc_get_order( $order_id );
 
 		foreach ( [ 'timeout', 'reject' ] as $reply ) {
@@ -173,8 +172,19 @@ $order_id = VST_GHTK_Fulfillments_Pilot::run_serially(
 		}
 		$reply = 'cancel';
 		$cancel = vst115_require_success( $provider['cancel_shipment']( $order ) );
-		vst115_require_success( Yoohw_Vietnam_Store_Tools_Shipping::update_order_shipping_data_for_shipment( $order, $provider, $cancel, $id ) );
-		vst115_require_success( Yoohw_Vietnam_Store_Tools_Shipment_Identity::close_current( $order, $id ) );
+		vst_assert_true(
+			is_wp_error( Yoohw_Vietnam_Store_Tools_Shipping::update_order_shipping_data_for_shipment( $order, $provider, $cancel, $id ) ),
+			'GHTK POST acknowledgement is insufficient to close a shipment'
+		);
+		$reply = 2;
+		$pending = vst115_require_success( $provider['sync_shipment']( $order ) );
+		vst115_require_success( Yoohw_Vietnam_Store_Tools_Shipping::update_order_shipping_data_for_shipment( $order, $provider, $pending, $id ) );
+		VST_GHTK_Fulfillments_Pilot::project( $order_id, $id );
+		vst_assert_same( null, ( new Fulfillment( $row_id ) )->get_date_deleted(), 'GHTK status 2 preserves the native fulfillment' );
+
+		$reply = -1;
+		$verified = vst115_require_success( $provider['sync_shipment']( $order ) );
+		vst115_require_success( Yoohw_Vietnam_Store_Tools_Shipping::update_order_shipping_data_for_shipment( $order, $provider, $verified, $id ) );
 		vst_assert_same( $row_id, VST_GHTK_Fulfillments_Pilot::project( $order_id, $id ), 'Confirmed GHTK cancellation removes the native fulfillment' );
 		vst_assert_same( 0, VST_GHTK_Fulfillments_Pilot::project( $order_id, $id ), 'Replaying cancellation makes no additional native record' );
 		vst_assert_same( [], vst115_rest( 'GET', $route )->get_data(), 'WooCommerce no longer displays the cancelled fulfillment' );
@@ -195,7 +205,7 @@ $order_id = VST_GHTK_Fulfillments_Pilot::run_serially(
 		vst_assert_same( $label, ( new Fulfillment( $new_row ) )->get_tracking_number(), 'Only the successor shipment is active' );
 		vst_assert_same( 1, count( vst115_rest( 'GET', $route )->get_data() ), 'Exactly one native fulfillment remains active' );
 		vst_assert_same( 'on-hold', wc_get_order( $order_id )->get_status(), 'The order status remains independent' );
-		vst_assert_same( 10, count( $calls ), 'Projection and replay make no additional carrier requests' );
+		vst_assert_same( 12, count( $calls ), 'Projection and replay make no additional carrier requests' );
 
 		if ( ! empty( $args[0] ) ) {
 			vst115_expect_rejection( static function () use ( $args, $second ) {
