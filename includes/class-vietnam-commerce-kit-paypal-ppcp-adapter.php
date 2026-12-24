@@ -16,6 +16,7 @@ use WooCommerce\PayPalCommerce\ApiClient\Endpoint\OrderEndpoint;
 use WooCommerce\PayPalCommerce\ApiClient\Endpoint\PaymentsEndpoint;
 use WooCommerce\PayPalCommerce\ApiClient\Exception\RuntimeException;
 use WooCommerce\PayPalCommerce\ApiClient\Helper\InvoicePrefixGetter;
+use WooCommerce\PayPalCommerce\ApiClient\Helper\PayPalOrderLock;
 use WooCommerce\PayPalCommerce\Vendor\Inpsyde\Modularity\Module\ExtendingModule;
 use WooCommerce\PayPalCommerce\Vendor\Psr\Container\ContainerInterface;
 use WooCommerce\PayPalCommerce\Vendor\Psr\Log\LoggerInterface;
@@ -24,23 +25,42 @@ use WooCommerce\PayPalCommerce\WcGateway\Processor\RefundProcessor;
 
 final class Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module implements ExtendingModule {
 
+	private $reconcile_webhooks;
+
+	public function __construct( bool $reconcile_webhooks ) {
+		$this->reconcile_webhooks = $reconcile_webhooks;
+	}
+
 	public function id(): string {
 		return 'yoohw-vietnam-store-tools-paypal-usd';
 	}
 
 	public function extensions(): array {
-		return array(
-			'wcgateway.processor.refunds' => static function ( $service, ContainerInterface $container ) {
+		$extensions = array(
+			'wcgateway.processor.refunds' => function ( $service, ContainerInterface $container ) {
 				unset( $service );
 				return new Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor(
 					$container->get( 'api.endpoint.order' ),
 					$container->get( 'api.endpoint.payments' ),
 					$container->get( 'wcgateway.helper.refund-fees-updater' ),
 					$container->get( 'api.prefix' ),
-					$container->get( 'woocommerce.logger.woocommerce' )
+					$container->get( 'woocommerce.logger.woocommerce' ),
+					$this->reconcile_webhooks ? $container->get( 'api.helper.paypal-order-lock' ) : null
 				);
 			},
 		);
+		if ( $this->reconcile_webhooks ) {
+			$extensions['webhook.endpoint.handler'] = static function ( array $handlers, ContainerInterface $container ): array {
+				require_once __DIR__ . '/class-vietnam-commerce-kit-paypal-webhook.php';
+				array_unshift( $handlers, new Yoohw_Vietnam_Store_Tools_PayPal_Webhook(
+					$container->get( 'api.endpoint.order' ),
+					$container->get( 'api.helper.paypal-order-lock' ),
+					$container->get( 'woocommerce.logger.woocommerce' )
+				) );
+				return $handlers;
+			};
+		}
+		return $extensions;
 	}
 }
 
@@ -48,6 +68,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 
 	private $payments_endpoint;
 	private $prefix;
+	private $order_lock;
 
 	/**
 	 * Initializes the refund processor with the installed PPCP prefix contract.
@@ -57,11 +78,29 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 	 * @param RefundFeesUpdater               $refund_fees_updater Refund fees updater.
 	 * @param string|InvoicePrefixGetter      $prefix Verified PPCP invoice prefix dependency.
 	 * @param LoggerInterface                 $logger Logger.
+	 * @param PayPalOrderLock|null             $order_lock Shared lock on PPCP versions that reconcile webhooks.
 	 */
-	public function __construct( OrderEndpoint $order_endpoint, PaymentsEndpoint $payments_endpoint, RefundFeesUpdater $refund_fees_updater, $prefix, LoggerInterface $logger ) {
+	public function __construct( OrderEndpoint $order_endpoint, PaymentsEndpoint $payments_endpoint, RefundFeesUpdater $refund_fees_updater, $prefix, LoggerInterface $logger, ?PayPalOrderLock $order_lock = null ) {
 		parent::__construct( $order_endpoint, $payments_endpoint, $refund_fees_updater, $prefix, $logger );
 		$this->payments_endpoint = $payments_endpoint;
 		$this->prefix            = $prefix;
+		$this->order_lock        = $order_lock;
+	}
+
+	public function process( \WC_Order $wc_order, ?float $amount = null, string $reason = '' ): bool {
+		$snapshot = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META, true );
+		if ( ! $this->order_lock || '' === $snapshot ) {
+			return parent::process( $wc_order, $amount, $reason );
+		}
+		if ( ! Yoohw_Vietnam_Store_Tools_PayPal_Conversion::validate_snapshot( $snapshot ) || ! $this->order_lock->acquire( $snapshot['paypal_order_id'] ) ) {
+			return false;
+		}
+		try {
+			$wc_order->get_data_store()->read( $wc_order );
+			return parent::process( $wc_order, $amount, $reason );
+		} finally {
+			$this->order_lock->release( $snapshot['paypal_order_id'] );
+		}
 	}
 
 	public function refund( Order $order, \WC_Order $wc_order, float $amount, string $reason = '' ): string {

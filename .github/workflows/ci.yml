@@ -572,9 +572,11 @@ jobs:
           "${wp_env[@]}" run cli wp plugin install woocommerce-paypal-payments --version=4.2.3 --force --activate
           "${wp_env[@]}" run cli wp eval '
             $container = WooCommerce\PayPalCommerce\PPCP::container();
+            $handlers = $container->get( "webhook.endpoint.handler" );
             if ( ! $container->get( "api.prefix" ) instanceof WooCommerce\PayPalCommerce\ApiClient\Helper\InvoicePrefixGetter
-              || ! $container->get( "wcgateway.processor.refunds" ) instanceof Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor ) {
-                throw new RuntimeException( "Installed PayPal Payments refund contract did not load the VST adapter." );
+              || ! $container->get( "wcgateway.processor.refunds" ) instanceof Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor
+              || ! ( $handlers[0] ?? null ) instanceof Yoohw_Vietnam_Store_Tools_PayPal_Webhook ) {
+                throw new RuntimeException( "Installed PayPal Payments contract did not load the VST refund and webhook adapters." );
             }
           '
       - name: Stop wp-env

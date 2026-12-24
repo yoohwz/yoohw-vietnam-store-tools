@@ -594,7 +594,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 		}
 		require_once $adapter;
 		if ( class_exists( 'Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module' ) ) {
-			$modules[] = new Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module();
+			$modules[] = new Yoohw_Vietnam_Store_Tools_PayPal_PPCP_Module( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type );
 			$this->adapter_incompatible = false;
 			$this->refund_adapter_ready = true;
 			$this->adapter_ready        = true;
@@ -658,7 +658,7 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 	}
 
 	private function required_ppcp_service_types( $prefix_type ) {
-		return array(
+		$types = array(
 			'api.endpoint.order'                             => 'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\OrderEndpoint',
 			'api.endpoint.payments'                          => 'WooCommerce\\PayPalCommerce\\ApiClient\\Endpoint\\PaymentsEndpoint',
 			'api.prefix'                                     => $prefix_type,
@@ -666,6 +666,11 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 			'wcgateway.helper.refund-fees-updater'           => 'WooCommerce\\PayPalCommerce\\WcGateway\\Helper\\RefundFeesUpdater',
 			'woocommerce.logger.woocommerce'                 => 'WooCommerce\\PayPalCommerce\\Vendor\\Psr\\Log\\LoggerInterface',
 		);
+		if ( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type ) {
+			$types['webhook.endpoint.handler']    = 'array';
+			$types['api.helper.paypal-order-lock'] = 'WooCommerce\\PayPalCommerce\\ApiClient\\Helper\\PayPalOrderLock';
+		}
+		return $types;
 	}
 
 	private function callable_returns_type( $factory, $expected_type ) {
@@ -732,9 +737,20 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 				return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
 			}
 			if ( self::PPCP_INVOICE_PREFIX_GETTER === $prefix_type ) {
+				$handler = 'WooCommerce\\PayPalCommerce\\Webhooks\\Handler\\RequestHandler';
+				if ( ! interface_exists( $handler ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_MISSING_CLASS', $handler );
+				}
+				$lock = 'WooCommerce\\PayPalCommerce\\ApiClient\\Helper\\PayPalOrderLock';
+				if ( ! class_exists( $lock ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_MISSING_CLASS', $lock );
+				}
+				if ( ! $this->callable_method_matches( $this->get_signature_method( new ReflectionClass( $lock ), 'acquire' ), array( 'string' ), 'bool' )
+					|| ! $this->callable_method_matches( $this->get_signature_method( new ReflectionClass( $lock ), 'release' ), array( 'string' ), 'void' ) ) {
+					return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
+				}
 				$this->adapter_probe = $prefix_type . '::get';
-				$getter              = new ReflectionMethod( $prefix_type, 'get' );
-				if ( ! $this->callable_method_matches( $getter, array(), 'string' ) ) {
+				if ( ! $this->callable_method_matches( new ReflectionMethod( $prefix_type, 'get' ), array(), 'string' ) ) {
 					return $this->fail_adapter_probe( 'INCOMPATIBLE_SIGNATURE', $this->adapter_probe );
 				}
 			}
@@ -1090,6 +1106,33 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Conversion {
 			throw new InvalidArgumentException( 'Converted refund exceeds the captured USD amount.' );
 		}
 		return $usd_cents;
+	}
+
+	/** Allocate an externally completed USD refund against the original VND order. */
+	public static function calculate_external_refund_vnd( $snapshot, $refunds, $usd_amount ) {
+		if ( ! self::validate_snapshot( $snapshot ) ) {
+			throw new InvalidArgumentException( 'Invalid PayPal USD refund state.' );
+		}
+		$captured_cents = self::usd_to_cents( $snapshot['usd_total'] );
+		$refund_cents   = self::usd_to_cents( $usd_amount );
+		$total_cents    = $refund_cents;
+		$previous_vnd   = 0;
+		foreach ( $refunds as $entry ) {
+			$total_cents  += (int) $entry['usd_cents'];
+			$previous_vnd += self::vnd_to_minor( $entry['vnd_amount'] );
+		}
+		list( $rate, $scale ) = self::decimal_fraction( $snapshot['rate'] );
+		if ( $refund_cents < 1 || $total_cents > $captured_cents || $total_cents > intdiv( PHP_INT_MAX - 50 * $scale, $rate ) ) {
+			throw new InvalidArgumentException( 'Converted refund exceeds the captured USD amount.' );
+		}
+		$total_vnd = $total_cents === $captured_cents
+			? self::vnd_to_minor( $snapshot['vnd_total'] )
+			: intdiv( $total_cents * $rate + 50 * $scale, 100 * $scale );
+		$vnd_amount = (string) ( $total_vnd - $previous_vnd );
+		if ( self::calculate_refund_usd_cents( $snapshot, $refunds, $vnd_amount, $captured_cents ) !== $refund_cents ) {
+			throw new InvalidArgumentException( 'External PayPal refund does not reconcile.' );
+		}
+		return $vnd_amount;
 	}
 
 	public static function convert_decimal_to_usd( $vnd, $rate ) {

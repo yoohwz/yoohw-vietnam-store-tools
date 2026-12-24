@@ -113,6 +113,14 @@ namespace WooCommerce\PayPalCommerce\ApiClient\Helper {
 	class InvoicePrefixGetter {
 		public function get(): string { return 'CONFIGURED-'; }
 	}
+	class PayPalOrderLock {
+		public function acquire( string $id ): bool { return true; }
+		public function release( string $id ): void {}
+	}
+}
+
+namespace WooCommerce\PayPalCommerce\Webhooks\Handler {
+	interface RequestHandler {}
 }
 
 namespace WooCommerce\PayPalCommerce\WcGateway\Processor {
@@ -171,6 +179,7 @@ namespace WooCommerce\PayPalCommerce\WcGateway\Processor {
 
 namespace {
 	use WooCommerce\PayPalCommerce\ApiClient\Helper\InvoicePrefixGetter;
+	use WooCommerce\PayPalCommerce\ApiClient\Helper\PayPalOrderLock;
 	use WooCommerce\PayPalCommerce\ApiClient\Endpoint\OrderEndpoint;
 	use WooCommerce\PayPalCommerce\ApiClient\Endpoint\PaymentsEndpoint;
 	use WooCommerce\PayPalCommerce\ApiClient\Entity\Amount;
@@ -240,6 +249,7 @@ namespace {
 			if ( 'api.endpoint.order' === $id ) { return new OrderEndpoint(); }
 			if ( 'api.endpoint.payments' === $id ) { return $this->payments; }
 			if ( 'wcgateway.helper.refund-fees-updater' === $id ) { return new RefundFeesUpdater(); }
+			if ( 'api.helper.paypal-order-lock' === $id ) { return new PayPalOrderLock(); }
 			if ( 'api.prefix' === $id ) { return 'modern-prefix' === getenv( 'VST_PPCP_TEST_SCENARIO' ) ? new InvoicePrefixGetter() : 'TEST-'; }
 			if ( 'woocommerce.logger.woocommerce' === $id ) { return new NullLogger(); }
 			throw new \RuntimeException( 'Unexpected adapter dependency: ' . $id );
@@ -290,6 +300,10 @@ namespace {
 
 	$service_definitions = vst_ppcp_service_definitions();
 	$probe_scenario = getenv( 'VST_PPCP_TEST_SCENARIO' );
+	if ( in_array( $probe_scenario, array( 'modern-prefix', 'mismatched-prefix' ), true ) ) {
+		$service_definitions['webhook.endpoint.handler'] = static function (): array { return array(); };
+		$service_definitions['api.helper.paypal-order-lock'] = static function (): PayPalOrderLock { return new PayPalOrderLock(); };
+	}
 	if ( 'modern-prefix' === $probe_scenario ) {
 		$service_definitions['api.prefix'] = static function (): InvoicePrefixGetter { return new InvoicePrefixGetter(); };
 	}
@@ -324,12 +338,12 @@ namespace {
 	if ( PHP_VERSION_ID < 80100 ) {
 		$service_contract_method->setAccessible( true );
 	}
-	$service_contract = $service_contract_method->invoke( $runtime_reflection->newInstanceWithoutConstructor(), 'string' );
-	vst_assert_same( array_keys( $service_definitions ), array_keys( $service_contract ), 'Compatibility preflight requires exactly the six refund services' );
+	$service_contract = $service_contract_method->invoke( $runtime_reflection->newInstanceWithoutConstructor(), 'modern-prefix' === $probe_scenario ? InvoicePrefixGetter::class : 'string' );
+	vst_assert_same( array_keys( $service_definitions ), array_keys( $service_contract ), 'Compatibility preflight lists the expected services' );
 	$adapter_source = file_get_contents( dirname( __DIR__ ) . '/includes/class-vietnam-commerce-kit-paypal-ppcp-adapter.php' );
 	preg_match_all( "/\\\$container->get\\( '([^']+)' \\)/", $adapter_source, $adapter_service_matches );
 	$direct_adapter_dependencies = array_values( array_unique( $adapter_service_matches[1] ) );
-	vst_assert_same( array(), array_values( array_diff( $direct_adapter_dependencies, array_keys( $service_contract ) ) ), 'Every direct refund adapter dependency is covered by the compatibility preflight' );
+	vst_assert_same( array(), array_values( array_diff( $direct_adapter_dependencies, array_merge( array_keys( $service_contract ), array( 'api.helper.paypal-order-lock' ) ) ) ), 'Every direct refund adapter dependency is covered by the compatibility preflight' );
 
 	foreach ( array_keys( $service_definitions ) as $missing_service ) {
 		$missing_services = $service_definitions;
@@ -353,10 +367,10 @@ namespace {
 	vst_assert_same( false, $runtime->select_legacy_checkout_stack( true ), 'Enabled VND conversion selects the public legacy checkout stack' );
 	$core_modules = array( new Fake_PPCP_Service_Module( $service_definitions ) );
 	$registered = $runtime->register_ppcp_module( $core_modules );
-	vst_assert_same( 2, count( $registered ), 'Six compatible refund services register exactly one lazy adapter without SDK classes' );
+	vst_assert_same( 2, count( $registered ), 'Compatible services register exactly one lazy adapter without SDK classes' );
 	vst_assert_same( array( 'reason' => 'COMPATIBLE', 'probe' => '', 'ready' => true ), $runtime->get_adapter_status(), 'Legacy checkout and refund preflight reach compatible readiness' );
 	$extensions = $registered[1]->extensions();
-	vst_assert_same( array( 'wcgateway.processor.refunds' ), array_keys( $extensions ), 'Adapter extends only the refund processor' );
+	vst_assert_same( 'modern-prefix' === $probe_scenario ? array( 'wcgateway.processor.refunds', 'webhook.endpoint.handler' ) : array( 'wcgateway.processor.refunds' ), array_keys( $extensions ), 'Adapter extends the services required by the installed contract' );
 	vst_assert_same( true, $runtime->force_place_order_button( false ), 'Classic checkout retains the regular PPCP Place-order method' );
 	vst_assert_same( true, $runtime->force_blocks_place_order_method( false ), 'Blocks checkout retains the regular PPCP Place-order method' );
 	vst_assert_same( true, $runtime->guard_automatic_refunds( true, 'refunds', $gateway ), 'Verified refund adapter preserves automatic refunds' );
