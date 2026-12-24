@@ -297,43 +297,4 @@ vst_assert_same( 'yoohw_vietnam_store_tools_payment_feature_disabled', $reader::
 vst_assert_same( $before_meta, serialize( $payment->meta ), 'Callback disable writes no history or transaction owner' );
 $test_options[ $payment_option ] = 'yes';
 
-// A GHTK POST acknowledgement cannot close the shipment. A matching GET can.
-$test_filters['yoohw_vietnam_store_tools_shipping_providers']['ghtk'] = [ 'id' => 'ghtk', 'name' => 'GHTK' ];
-$ghtk = new WC_Order( 86 );
-$shipping::update_order_shipping_data( $ghtk, 'ghtk', [ 'label_id' => 'GHTK.A', 'tracking_code' => 'GHTK.A', 'status_id' => '2' ] );
-$pre_ghtk_save = $ghtk->saves;
-$legacy_ghtk   = $identity::get_current_shipment( $ghtk )['id'];
-$acknowledged  = [ 'status_id' => 'cancelled', 'raw_response' => [ 'action' => 'cancel', 'response' => [ 'success' => true ] ] ];
-vst_assert_true( is_wp_error( $shipping::update_order_shipping_data_for_shipment( $ghtk, 'ghtk', $acknowledged, $legacy_ghtk ) ), 'GHTK POST acknowledgement cannot close a shipment' );
-vst_assert_true( is_wp_error( $identity::close_current( $ghtk, $legacy_ghtk ) ), 'Direct closure cannot bypass GHTK status verification' );
-
-$confirmed_ghtk = [
-	'status_id'     => '-1',
-	'label_id'      => 'GHTK.A',
-	'tracking_code' => 'GHTK.A',
-	'raw_response'  => [ 'action' => 'sync', 'response' => [ 'success' => true, 'order' => [ 'label_id' => 'GHTK.A', 'status' => -1 ] ] ],
-];
-$mismatched_ghtk = $confirmed_ghtk;
-$mismatched_ghtk['raw_response']['response']['order']['label_id'] = 'GHTK.B';
-vst_assert_true( is_wp_error( $shipping::update_order_shipping_data_for_shipment( $ghtk, 'ghtk', $mismatched_ghtk, $legacy_ghtk ) ), 'A different GHTK label is not cancellation evidence' );
-vst_assert_same( $pre_ghtk_save, $ghtk->saves, 'Unconfirmed GHTK cancellation makes no shipment metadata write' );
-vst_assert_same( '2', $ghtk->get_meta( $shipping::META_STATUS_ID ), 'Unconfirmed GHTK cancellation preserves status 2' );
-vst_assert_same( $legacy_ghtk, $identity::get_current_shipment( $ghtk )['id'], 'Unconfirmed GHTK cancellation preserves the legacy identity' );
-
-$stale_ghtk = clone $ghtk;
-vst_assert_same( true, $shipping::update_order_shipping_data( $ghtk, 'ghtk', $confirmed_ghtk ), 'A matching GHTK GET closes the shipment through the legacy scheduler API' );
-vst_assert_same( $pre_ghtk_save + 1, $ghtk->saves, 'GHTK status and closed identity use one WooCommerce save' );
-$closed_ghtk = $identity::get_current_shipment( $ghtk );
-vst_assert_same( '-1', $ghtk->get_meta( $shipping::META_STATUS_ID ), 'The persisted GHTK status is the confirmed carrier code' );
-vst_assert_same( $closed_ghtk['id'], $ghtk->get_meta( $identity::META_CLOSED_ID ), 'Verified GHTK cancellation binds to the current shipment' );
-$late_ghtk = $confirmed_ghtk;
-$late_ghtk['status_id'] = '2';
-$late_ghtk['raw_response']['response']['order']['status'] = 2;
-vst_assert_true( is_wp_error( $shipping::update_order_shipping_data( $stale_ghtk, 'ghtk', $late_ghtk ) ), 'Late GHTK status 2 cannot reopen a closed shipment' );
-$closed_worker = clone $ghtk;
-$successor = $identity::replace_shipment( $ghtk, 'ghtk', [ 'tracking_code' => 'GHTK.A', 'label_id' => 'GHTK.A', 'status_id' => '2' ], [ 'expected_shipment_id' => $closed_ghtk['id'] ] );
-vst_assert_true( ! is_wp_error( $successor ), 'A verified GHTK cancellation allows a replacement' );
-vst_assert_true( is_wp_error( $shipping::update_order_shipping_data( $closed_worker, 'ghtk', $confirmed_ghtk ) ), 'A stale GHTK confirmation cannot close a replacement with the same label' );
-vst_assert_same( '2', $test_persisted[86][ $shipping::META_STATUS_ID ], 'Late GHTK cancellation preserves the successor state' );
-
 vst_finish_contract_suite( 'VST-50 domain' );

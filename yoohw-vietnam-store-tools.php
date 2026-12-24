@@ -138,7 +138,6 @@ final class Yoohw_Vietnam_Store_Tools {
 			'includes/class-vietnam-commerce-kit-shipping.php',
 			'includes/class-vietnam-commerce-kit-shipment-identity.php',
 			'includes/class-vietnam-commerce-kit-shipment-tracking.php',
-			'includes/class-vietnam-commerce-kit-ghtk-fulfillments.php',
 			'includes/class-vietnam-commerce-kit-shipping-zones.php',
 			'includes/class-vietnam-commerce-kit-shipping-rules.php',
 			'includes/class-vietnam-commerce-kit-bacs-vietqr.php',
@@ -196,10 +195,6 @@ final class Yoohw_Vietnam_Store_Tools {
 
 		if ( class_exists( 'Yoohw_Vietnam_Store_Tools_Shipment_Tracking' ) ) {
 			new Yoohw_Vietnam_Store_Tools_Shipment_Tracking();
-		}
-
-		if ( class_exists( 'Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments' ) ) {
-			new Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments();
 		}
 
 		if ( class_exists( 'Yoohw_Vietnam_Store_Tools_Shipping_Zones' ) ) {
