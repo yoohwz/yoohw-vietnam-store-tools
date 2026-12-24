@@ -7,6 +7,7 @@
 
 use WooCommerce\PayPalCommerce\ApiClient\Endpoint\OrderEndpoint;
 use WooCommerce\PayPalCommerce\ApiClient\Endpoint\PaymentsEndpoint;
+use WooCommerce\PayPalCommerce\ApiClient\Entity\Capture;
 use WooCommerce\PayPalCommerce\ApiClient\Entity\Order;
 use WooCommerce\PayPalCommerce\ApiClient\Entity\RefundCapture;
 use WooCommerce\PayPalCommerce\ApiClient\Exception\RuntimeException;
@@ -124,14 +125,11 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 		}
 
 		$verified = $this->orders->order( $paypal_order->id() );
-		$units    = $verified->purchase_units();
-		$payments = isset( $units[0] ) ? $units[0]->payments() : null;
-		$captures = $payments ? $payments->captures() : array();
-		if ( $verified->id() !== $paypal_order->id() || 1 !== count( $units )
-			|| 1 !== count( $captures ) || $capture_id !== $captures[0]->id() ) {
+		$snapshot = $order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::SNAPSHOT_META );
+		if ( $capture_id !== $this->verified_capture( $order, $verified, $snapshot )->id() ) {
 			throw new RuntimeException( 'The PayPal refund could not be bound to the original capture.' );
 		}
-		foreach ( $payments->refunds() as $candidate ) {
+		foreach ( $verified->purchase_units()[0]->payments()->refunds() as $candidate ) {
 			if ( $operation['refund_id'] !== $candidate->id() ) {
 				continue;
 			}
@@ -149,6 +147,25 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_Outbound_Refund {
 			break;
 		}
 		throw new RuntimeException( 'PayPal has not confirmed the refund. Retry the same WooCommerce refund to check its status.' );
+	}
+
+	public function verified_capture( WC_Order $order, Order $paypal_order, array $snapshot ): Capture {
+		$units       = $paypal_order->purchase_units();
+		$unit        = $units[0] ?? null;
+		$payments    = $unit ? $unit->payments() : null;
+		$captures    = $payments ? $payments->captures() : array();
+		$capture     = $captures[0] ?? null;
+		$transaction = $order->get_transaction_id();
+		if ( $snapshot['paypal_order_id'] !== $paypal_order->id() || 'CAPTURE' !== $paypal_order->intent()
+			|| 1 !== count( $units ) || (string) $order->get_id() !== $unit->custom_id()
+			|| $snapshot['payload']['purchase_units'][0]['reference_id'] !== $unit->reference_id()
+			|| 1 !== count( $captures ) || ! $capture->final_capture()
+			|| ( '' !== $transaction && $capture->id() !== $transaction )
+			|| 'USD' !== $capture->amount()->currency_code()
+			|| $snapshot['usd_total'] !== $capture->amount()->value_str() ) {
+			throw new RuntimeException( 'The PayPal capture does not match the converted WooCommerce order.' );
+		}
+		return $capture;
 	}
 
 	private function operation( WC_Order $order ): array {

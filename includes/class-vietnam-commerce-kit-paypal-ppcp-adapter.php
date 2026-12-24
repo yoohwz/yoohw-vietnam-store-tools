@@ -170,20 +170,8 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 			throw new RuntimeException( 'Invalid PayPal USD conversion snapshot.' );
 		}
 
-		$payments = $this->get_payments( $order );
-		$captures = $payments->captures();
-		if ( 1 !== count( $captures ) ) {
-			throw new RuntimeException( 'Converted order must have exactly one capture.' );
-		}
-
-		$capture = $captures[0];
-		if ( ! is_callable( array( $capture, 'amount' ) ) || 'USD' !== $capture->amount()->currency_code() ) {
-			throw new RuntimeException( 'Converted order capture currency is not USD.' );
-		}
+		$capture  = $this->outbound->verified_capture( $wc_order, $order, $snapshot );
 		$captured = (int) round( $capture->amount()->value() * 100 );
-		if ( number_format( $captured / 100, 2, '.', '' ) !== $snapshot['usd_total'] ) {
-			throw new RuntimeException( 'Converted order capture amount does not match the locked USD snapshot.' );
-		}
 
 		$refunds = $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META, true );
 		$refunds = '' === $refunds ? array() : $refunds;
@@ -225,6 +213,10 @@ final class Yoohw_Vietnam_Store_Tools_PayPal_USD_Refund_Processor extends Refund
 		);
 		$wc_order->update_meta_data( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META, $refunds );
 		$wc_order->save_meta_data();
+		$wc_order->read_meta_data( true );
+		if ( $refunds !== $wc_order->get_meta( Yoohw_Vietnam_Store_Tools_PayPal_Conversion::REFUNDS_META ) ) {
+			throw new RuntimeException( 'Could not persist the confirmed PayPal refund in the conversion ledger.' );
+		}
 
 		return $refund_id;
 	}

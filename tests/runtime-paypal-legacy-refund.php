@@ -11,9 +11,10 @@ $snapshot = array(
 	'payload' => array( 'intent' => 'CAPTURE', 'purchase_units' => array( array( 'reference_id' => 'default', 'amount' => array( 'currency_code' => 'USD', 'value' => '5.40' ) ) ) ),
 );
 $remote = array( 'id' => $pp_id, 'intent' => 'CAPTURE', 'status' => 'COMPLETED', 'purchase_units' => array( array( 'reference_id' => 'default', 'amount' => array( 'currency_code' => 'USD', 'value' => '5.40' ), 'payments' => array( 'captures' => array( array( 'id' => 'CAPTURE-' . $pp_id, 'status' => 'COMPLETED', 'final_capture' => true, 'amount' => array( 'currency_code' => 'USD', 'value' => '5.40' ) ) ) ) ) ) );
-update_option( 'vst104_order_' . $pp_id, $remote, false );
 update_option( 'vst104_http', array(), false );
 $order = wc_create_order();
+$remote['purchase_units'][0]['custom_id'] = (string) $order->get_id();
+update_option( 'vst104_order_' . $pp_id, $remote, false );
 $order->set_currency( 'VND' );
 $order->set_total( '135000' );
 $order->set_payment_method( 'ppcp-gateway' );

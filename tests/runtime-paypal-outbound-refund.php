@@ -150,6 +150,13 @@ foreach ( array( 'lost-response', 'pending' ) as $scenario ) {
 		update_option( $option, $remote, false );
 		add_filter( 'pre_http_request', $simulate, PHP_INT_MAX, 3 );
 
+		$foreign = $remote;
+		$foreign['purchase_units'][0]['custom_id'] = (string) ( $wc_id + 1 );
+		update_option( $option, $foreign, false );
+		vst_assert_true( is_wp_error( $refund( 25001 ) ), 'Capture for a different WooCommerce order is rejected' );
+		vst_assert_same( array(), $requests, 'Foreign capture is rejected before any refund POST' );
+		update_option( $option, $remote, false );
+
 		$first = $refund( 25001 );
 		vst_assert_true( is_wp_error( $first ), $scenario . ' WooCommerce rejects the unconfirmed first result' );
 		vst_assert_same( 1, count( $requests ), $scenario . ' sends one original PayPal request' );
