@@ -929,8 +929,9 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 		}
 
 		// Internal connector versions may write a cancellation note as soon as the POST is accepted.
-		$optimistic_msg = sprintf( translate( 'GHTK shipment cancelled: %s', 'yoohw-vietnam-store-tools-internal' ), $label );
-		$note_filter    = static function ( $note, $args ) use ( $order, $optimistic_msg ) {
+		$connector_translations = get_translations_for_domain( 'yoohw-vietnam-store-tools-internal' );
+		$optimistic_msg          = sprintf( $connector_translations->translate( 'GHTK shipment cancelled: %s' ), $label );
+		$note_filter             = static function ( $note, $args ) use ( $order, $optimistic_msg ) {
 			if ( $order->get_id() === ( $args['order_id'] ?? 0 ) && empty( $args['is_customer_note'] )
 				&& $optimistic_msg === ( $note['comment_content'] ?? '' ) ) {
 				$note['comment_content'] = __( 'GHTK accepted the cancellation request. Confirmation is pending.', 'yoohw-vietnam-store-tools' );
