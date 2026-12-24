@@ -576,7 +576,10 @@ final class Yoohw_Vietnam_Store_Tools_Shipping {
 		$providers = self::get_providers();
 		$provider  = $data['provider'] ? self::get_provider( $data['provider'] ) : null;
 		$data      = $this->maybe_auto_sync_admin_order_shipment( $order, $data, $provider );
-		$provider  = $data['provider'] ? self::get_provider( $data['provider'] ) : null;
+		if ( 'ghtk' === ( $provider['id'] ?? '' ) ) {
+			$data = self::get_order_shipping_data( $order, true );
+		}
+		$provider = $data['provider'] ? self::get_provider( $data['provider'] ) : null;
 
 		$this->render_admin_shipping_data( $order, $data, $provider );
 		$this->render_admin_shipping_actions( $order, $data, $providers, $provider );
