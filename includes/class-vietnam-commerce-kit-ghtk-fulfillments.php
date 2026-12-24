@@ -392,7 +392,7 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 
 		$saved = $row->get_id() ? new Fulfillment( $row->get_id() ) : null;
 		if ( $row->get_meta( self::OWNER_KEY, true ) || ( $saved && $saved->get_meta( self::OWNER_KEY, true ) ) ) {
-			throw new FulfillmentException( __( 'Manage this fulfillment through VST GHTK.', 'yoohw-vietnam-store-tools' ) );
+			throw new FulfillmentException( esc_html__( 'Manage this fulfillment through VST GHTK.', 'yoohw-vietnam-store-tools' ) );
 		}
 		return $row;
 	}
@@ -405,13 +405,13 @@ final class Yoohw_Vietnam_Store_Tools_GHTK_Fulfillments {
 
 		$order_id = (int) $row->get_entity_id();
 		if ( isset( $this->native_locks[ $order_id ] ) || ! self::acquire( $order_id ) ) {
-			throw new FulfillmentException( __( 'Another fulfillment update is in progress. Try again.', 'yoohw-vietnam-store-tools' ) );
+			throw new FulfillmentException( esc_html__( 'Another fulfillment update is in progress. Try again.', 'yoohw-vietnam-store-tools' ) );
 		}
 
 		try {
 			foreach ( self::rows( $order_id ) as $existing ) {
 				if ( $existing->get_meta( self::OWNER_KEY, true ) ) {
-					throw new FulfillmentException( __( 'Manage this fulfillment through VST GHTK.', 'yoohw-vietnam-store-tools' ) );
+					throw new FulfillmentException( esc_html__( 'Manage this fulfillment through VST GHTK.', 'yoohw-vietnam-store-tools' ) );
 				}
 			}
 		} catch ( Throwable $exception ) {
